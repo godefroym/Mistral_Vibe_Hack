@@ -1,0 +1,39 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-display: "Space Grotesk", sans-serif;
+  
+  --color-mistral-orange: #FF8205;
+  --color-mistral-dark: #0a0a0a;
+  --color-mistral-sidebar: #111111;
+  --color-mistral-panel: #0d0d0d;
+  --color-mistral-border: #262626;
+}
+
+/* Custom styles for a beautiful Obsidian-style memory space */
+.nebula-bg {
+  background-color: #0a0a0a;
+  background-image: 
+    radial-gradient(circle at 20% 30%, rgba(242, 125, 38, 0.08) 0%, transparent 40%),
+    radial-gradient(circle at 80% 70%, rgba(162, 89, 255, 0.06) 0%, transparent 40%);
+}
+
+/* Scrollbar customization */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #262626;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3f3f46;
+}
+

@@ -218,6 +218,25 @@ Replaces lossy prose "compaction" with a graph of typed, clustered, toggleable m
 - Edge  = { source, target, kind: depends-on|contradicts|refines|part-of }
 - Cluster = { id, name, enabled, manual }   # manual=true → protected from auto re-clustering
 
+## Fusion branch (2026-07-18 ~15:30) — best of both + Memory Planet front
+
+Branch `fusion` = teammate's `origin/agent/neo4j-knowledge-graph` (session-log mining,
+regex extractor, first-turn AskUserQuestion confirmation, optional Neo4j, `/memory` CLI,
+tests) **merged with** `mneme` (LLM curator, embedding recall per turn, clusters/toggles,
+live WS server, fail-safety). Only conflict was the two hooks in `_open_user_turn` — both
+kept, his first-turn confirmation runs before the MNEME per-turn hook. 7894 tests green.
+
+Front = `origin/UI_Example` "AI Memory Planet" React app, adapted in `frontend/`:
+- Gemini/express stripped; `mneme/planet_api.py` serves its exact API contract from the
+  real MemoryGraph (`/api/conversations` + plant/link/delete/stitch), and `/api/chat` is
+  now **Mistral** (`mistral-large` + memory_search context injection).
+- App.tsx wired to the MNEME WS: `graph` → refetch, `node_retrieved` → select node +
+  "N memories recalled" pulse badge + live "context tokens saved" counter.
+- Charte Mistral: orange normalized to #FF8205 everywhere, title "MNEME — Mistral Vibe
+  Memory", dark Le Chat look (already had pixel cats). Build: `cd frontend && npm run build`
+  (dist/ is committed so the demo never needs npm).
+- Server: React app at `/`, old Cytoscape view kept at `/classic` (cluster toggles beat).
+
 ## Demo runbook (verified 2026-07-18 ~14:40)
 
 1. Reset state: `cp mneme/store/memory.json .vibe/memory.json && rm -f .vibe/mneme_retrievals.jsonl`

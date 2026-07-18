@@ -12,7 +12,8 @@ from typing import Any
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
-from starlette.routing import Route, WebSocketRoute
+from starlette.routing import Mount, Route, WebSocketRoute
+from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 import uvicorn
 
@@ -26,8 +27,10 @@ from mneme.config import (
 )
 from mneme.embeddings import cosine_similarity, embed_text
 from mneme.graph import MemoryGraph
+from mneme.planet_api import planet_routes
 
 STATIC_DIR = Path(__file__).parent / "static"
+FRONTEND_DIST = Path(__file__).parent.parent / "frontend" / "dist"
 POLL_INTERVAL_S = 0.5
 
 
@@ -195,6 +198,12 @@ def _state(request: Request | WebSocket) -> MnemeState:
 
 
 async def index(request: Request) -> Response:
+    if (FRONTEND_DIST / "index.html").exists():
+        return FileResponse(FRONTEND_DIST / "index.html")
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+async def classic(request: Request) -> Response:
     return FileResponse(STATIC_DIR / "index.html")
 
 
@@ -275,9 +284,17 @@ async def lifespan(app: Starlette) -> AsyncGenerator[None]:
 
 
 def build_app() -> Starlette:
+    static_routes: list[Route | Mount] = []
+    if (FRONTEND_DIST / "assets").exists():
+        static_routes.append(
+            Mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"))
+        )
     return Starlette(
         routes=[
             Route("/", index),
+            Route("/classic", classic),
+            *static_routes,
+            *planet_routes(),
             Route("/static/cytoscape.min.js", cytoscape_js),
             Route("/api/graph", api_graph),
             Route(
