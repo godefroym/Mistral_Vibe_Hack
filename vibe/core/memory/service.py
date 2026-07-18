@@ -130,13 +130,19 @@ class KnowledgeGraphService:
         prompt: str,
         current_project: Path,
         limit: int = 3,
+        include_all_scopes: bool = False,
     ) -> list[MemorySuggestion]:
         current_scope = project_node_id(current_project)
+        eligible = {GLOBAL_SCOPE, current_scope}
+        in_scope = (
+            (lambda _scope: True) if include_all_scopes else eligible.__contains__
+        )
+        # Avoidance stays scope-aware even when surfacing all scopes: one project
+        # rejecting a concept must not suppress it everywhere.
         avoided = {
             edge.target_id
             for edge in graph.edges
-            if edge.relation == KnowledgeRelation.AVOIDS
-            and edge.scope in {GLOBAL_SCOPE, current_scope}
+            if edge.relation == KnowledgeRelation.AVOIDS and edge.scope in eligible
         }
         prompt_tokens = self._tokens(prompt)
         best_edges: dict[str, tuple[float, KnowledgeEdge, KnowledgeNode]] = {}
@@ -145,7 +151,7 @@ class KnowledgeGraphService:
                 continue
             if edge.relation not in {KnowledgeRelation.PREFERS, KnowledgeRelation.USES}:
                 continue
-            if edge.scope not in {GLOBAL_SCOPE, current_scope}:
+            if not in_scope(edge.scope):
                 continue
             node = graph.get_node(edge.target_id)
             if node is None or node.category not in SUGGESTION_CATEGORIES:

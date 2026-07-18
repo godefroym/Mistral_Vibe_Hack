@@ -28,6 +28,7 @@ from mneme.config import (
 from mneme.embeddings import cosine_similarity, embed_text
 from mneme.graph import MemoryGraph
 from mneme.planet_api import planet_routes
+from mneme.session_graph_api import session_graph_routes
 
 STATIC_DIR = Path(__file__).parent / "static"
 FRONTEND_DIST = Path(__file__).parent.parent / "frontend" / "dist"
@@ -294,9 +295,10 @@ def build_app() -> Starlette:
             Route("/", index),
             Route("/classic", classic),
             *static_routes,
+            *session_graph_routes(),
             *planet_routes(),
             Route("/static/cytoscape.min.js", cytoscape_js),
-            Route("/api/graph", api_graph),
+            Route("/api/mneme-graph", api_graph),
             Route(
                 "/api/clusters/{cluster_id}/toggle",
                 api_toggle_cluster,
