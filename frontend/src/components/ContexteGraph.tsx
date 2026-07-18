@@ -146,6 +146,17 @@ export default function ContexteGraph({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [levelKey]);
 
+  // Refresh node data (sleep state, colours, labels) in place, keeping the
+  // simulated positions: the level did not change, only the underlying facts.
+  useEffect(() => {
+    setSim((cur) =>
+      cur.map((item) => {
+        const fresh = descriptors.find((d) => d.id === item.id);
+        return fresh ? { ...item, ...fresh } : item;
+      })
+    );
+  }, [descriptors]);
+
   useEffect(() => {
     const tick = () => {
       setSim((cur) => {
@@ -455,6 +466,7 @@ export default function ContexteGraph({
                   y2={item.y}
                   stroke="#e2ded4"
                   strokeWidth={1}
+                  opacity={0.45}
                 />
               ))}
 
@@ -471,10 +483,10 @@ export default function ContexteGraph({
                       y1={a.y}
                       x2={b.x}
                       y2={b.y}
-                      stroke={link.kind === "user" ? "#fa500f" : "#c9b8a8"}
-                      strokeWidth={link.kind === "user" ? 2.5 : 1.5}
-                      strokeDasharray={link.kind === "user" ? "none" : "5 5"}
-                      opacity={0.7}
+                      stroke={link.kind === "user" ? "#fa500f" : "#8c8578"}
+                      strokeWidth={link.kind === "user" ? 2 : 1}
+                      strokeDasharray={link.kind === "user" ? "none" : "4 6"}
+                      opacity={link.kind === "user" ? 0.55 : 0.22}
                     />
                   );
                 })}
@@ -507,7 +519,7 @@ export default function ContexteGraph({
                     <circle
                       r={item.size * 1.15}
                       fill={item.color}
-                      opacity={active || pulsed ? 0.35 : 0.14}
+                      opacity={asleep ? 0.06 : active || pulsed ? 0.35 : 0.14}
                       filter="url(#cat-glow)"
                       className="pointer-events-none transition-opacity group-hover:opacity-30"
                     />
