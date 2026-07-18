@@ -126,10 +126,6 @@ export default function Sidebar({ view, onSelectView, onNewChat, chats }: Sideba
           </span>
           <ChevronsUpDown className="w-3.5 h-3.5 text-muted ml-auto" />
         </button>
-        <button className="w-full mt-1.5 flex items-center gap-2 px-3 py-2 rounded-lg text-[13px] font-medium text-white bg-gradient-to-r from-mistral-amber to-mistral-orange hover:opacity-95 transition-opacity">
-          <span className="text-base leading-none">↑</span>
-          Upgrade to Pro
-        </button>
       </div>
     </aside>
   );
