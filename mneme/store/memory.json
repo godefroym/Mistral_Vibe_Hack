@@ -1,0 +1,38 @@
+{
+  "nodes": [
+    {
+      "id": "seed00000001",
+      "type": "Convention",
+      "text": "This project uses uv for all Python commands — never bare python or pip.",
+      "cluster_id": "clusterpyth1",
+      "embedding": [],
+      "enabled": true,
+      "created_at": "2026-07-17T18:00:00+00:00"
+    },
+    {
+      "id": "seed00000002",
+      "type": "Gotcha",
+      "text": "Pyright runs in strict mode and gates CI; inline type: ignore is banned.",
+      "cluster_id": "clusterpyth1",
+      "embedding": [],
+      "enabled": true,
+      "created_at": "2026-07-17T18:01:00+00:00"
+    },
+    {
+      "id": "seed00000003",
+      "type": "Decision",
+      "text": "MNEME memory lives in .vibe/memory.json, one file per project, no database.",
+      "cluster_id": "clustermnem1",
+      "embedding": [],
+      "enabled": true,
+      "created_at": "2026-07-17T18:02:00+00:00"
+    }
+  ],
+  "edges": [
+    {"source": "seed00000002", "target": "seed00000001", "kind": "refines"}
+  ],
+  "clusters": [
+    {"id": "clusterpyth1", "name": "Python tooling", "enabled": true, "manual": true},
+    {"id": "clustermnem1", "name": "MNEME architecture", "enabled": true, "manual": true}
+  ]
+}
