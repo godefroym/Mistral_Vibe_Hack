@@ -53,9 +53,7 @@ def _keyword_hits(task: str, candidates: list[Node]) -> list[Node]:
     words = {w.lower() for w in task.split() if len(w) > 3}
     if not words:
         return []
-    scored = [
-        (sum(1 for w in words if w in n.text.lower()), n) for n in candidates
-    ]
+    scored = [(sum(1 for w in words if w in n.text.lower()), n) for n in candidates]
     scored = [(s, n) for s, n in scored if s > 0]
     scored.sort(key=lambda pair: pair[0], reverse=True)
     return [n for _, n in scored[:TOP_K]]

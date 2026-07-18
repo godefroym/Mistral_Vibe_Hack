@@ -2,7 +2,13 @@ from __future__ import annotations
 
 import httpx
 
-from mneme.config import API_RETRIES, API_TIMEOUT_S, EMBED_MODEL, MISTRAL_API_URL, api_key
+from mneme.config import (
+    API_RETRIES,
+    API_TIMEOUT_S,
+    EMBED_MODEL,
+    MISTRAL_API_URL,
+    api_key,
+)
 
 
 def embed_texts(texts: list[str]) -> list[list[float]] | None:

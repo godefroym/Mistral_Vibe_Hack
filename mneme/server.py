@@ -4,7 +4,9 @@ from __future__ import annotations
 
 
 def main() -> None:
-    raise SystemExit("MNEME server arrives in M4 — run `uv run python -m mneme.server` then.")
+    raise SystemExit(
+        "MNEME server arrives in M4 — run `uv run python -m mneme.server` then."
+    )
 
 
 if __name__ == "__main__":
