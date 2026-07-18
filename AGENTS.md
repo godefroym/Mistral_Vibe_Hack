@@ -236,7 +236,11 @@ Replaces lossy prose "compaction" with a graph of typed, clustered, toggleable m
       retrieval JSONL written; curator captured 2 real nodes in smoke test; corrupt memory.json → no-op.
 - [x] M5 cluster toggle (Beat 1) — COMPLETE & verified live: same prompt with clusters disabled →
       no retrieval, model hallucinates "poetry run"; enabled → correct "uv" answer
-- [ ] M6 cross-session persistence (Beat 2) + pre-seeded memory.json
+- [x] M6 cross-session persistence (Beat 2) — verified 2026-07-18 ~13:55: two separate `vibe -p`
+      processes in repo root both recalled from disk with embedding-ranked hits (TUI gotcha ↔
+      arch cluster, force-push question ↔ git cluster). Seed enriched to 17 nodes / 4 manual
+      clusters / 7 edges, all pre-embedded via `uv run python -m mneme.backfill [path]`.
+      Canonical demo snapshot = `mneme/store/memory.json`; demo reset = `cp` it to `.vibe/memory.json`.
 - [ ] M7 auto-clustering (Beat 3, should-have)
 - [ ] M8 startup cluster suggestion (Beat 4, should-have)
 - [ ] M9 compaction replacement (stretch, only if M0–M6 solid before 15:00)
