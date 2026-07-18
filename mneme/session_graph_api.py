@@ -430,6 +430,45 @@ async def api_conversation(request: Request) -> Response:
     return JSONResponse({"turns": turns})
 
 
+async def api_conversation_reset(request: Request) -> Response:
+    from mneme.conversation import conversation_path
+
+    def clear() -> None:
+        path = conversation_path()
+        if path.is_file():
+            path.unlink()
+
+    with contextlib.suppress(OSError):
+        await asyncio.to_thread(clear)
+    return JSONResponse({"success": True})
+
+
+async def api_locate(request: Request) -> Response:
+    """Where does a memory live? -> cluster + session so the UI can jump there."""
+    label = request.query_params.get("label", "").strip()
+    if not label:
+        return JSONResponse({"error": "label required"}, status_code=400)
+    graph = _load_graph()
+    node = next((n for n in graph.nodes if n.label == label), None)
+    if node is None:
+        return JSONResponse({"error": "unknown memory"}, status_code=404)
+
+    sessions = _index_sessions(graph)
+    for edge in graph.edges:
+        if edge.target_id != node.id:
+            continue
+        for evidence in edge.evidence:
+            session = sessions.get(evidence.session_id)
+            if session is None:
+                continue
+            return JSONResponse({
+                "nodeId": node.id,
+                "sessionId": session.id,
+                "clusterId": _session_project(graph, session.id),
+            })
+    return JSONResponse({"nodeId": node.id, "sessionId": None, "clusterId": None})
+
+
 async def api_node_toggle(request: Request) -> Response:
     from vibe.core.memory._neo4j import Neo4jKnowledgeGraphStore
 
@@ -466,4 +505,6 @@ def session_graph_routes() -> list[Route]:
         Route("/api/chat", api_chat, methods=["POST"]),
         Route("/api/node/{node_id}/toggle", api_node_toggle, methods=["POST"]),
         Route("/api/conversation", api_conversation),
+        Route("/api/conversation/reset", api_conversation_reset, methods=["POST"]),
+        Route("/api/locate", api_locate),
     ]

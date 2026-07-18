@@ -217,6 +217,43 @@ export default function ContexteGraph({
       setLoading(false);
     }
   };
+  // Jump straight to the memory the user clicked in the chat.
+  const focusRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!highlight || focusRef.current === highlight) return;
+    focusRef.current = highlight;
+    let cancelled = false;
+    (async () => {
+      setLoading(true);
+      try {
+        const res = await fetch(`/api/locate?label=${encodeURIComponent(highlight)}`);
+        const at = await res.json();
+        if (cancelled || !at.sessionId) return;
+        const owning = graph.clusters.find((c) =>
+          c.sessions.some((s) => s.id === at.sessionId)
+        );
+        if (owning) setCluster(owning);
+        const detail = await (
+          await fetch(`/api/session/${encodeURIComponent(at.sessionId)}`)
+        ).json();
+        if (cancelled) return;
+        setSession(detail);
+        setLevel("session");
+        const target = (detail.nodes || []).find(
+          (n: SessionNode) => n.id === at.nodeId || n.label === highlight
+        );
+        if (target) setSelectedNode(target);
+      } catch {
+        /* stay where we are */
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [highlight, graph.clusters]);
+
   const goClusters = () => {
     setLevel("clusters");
     setCluster(null);
@@ -381,8 +418,7 @@ export default function ContexteGraph({
 
           {highlight && !linkMode && (
             <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 px-3 py-1.5 rounded-full bg-paper border border-mistral-orange text-[12px] shadow animate-fade-in">
-              Showing where <span className="font-semibold">{highlight}</span> lives — open
-              a cluster, then a session
+              Jumped to <span className="font-semibold">{highlight}</span>
             </div>
           )}
 

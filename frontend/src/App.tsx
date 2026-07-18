@@ -95,9 +95,15 @@ export default function App() {
       <Sidebar
         view={view}
         onSelectView={setView}
-        onNewChat={() => {
+        onNewChat={async () => {
           setMessages([]);
+          setHighlight(null);
           setView("welcome");
+          try {
+            await fetch("/api/conversation/reset", { method: "POST" });
+          } catch {
+            /* local reset already happened */
+          }
         }}
         chats={["Memory Graph Integration", "MNEME fusion", "Neo4j session memory"]}
       />
