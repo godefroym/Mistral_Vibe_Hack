@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 from collections import Counter
+import json
 import os
 from pathlib import Path
 import time
@@ -118,15 +120,37 @@ def _dominant_category(pairs: list[tuple[KnowledgeEdge, KnowledgeNode]]) -> str:
     return ranked[0][0] if ranked else "general"
 
 
+_RELATION_VERB = {
+    "prefers": "préféré",
+    "uses": "utilisé",
+    "used_tool": "outil appelé",
+    "failed_with": "a échoué avec",
+    "avoids": "évité",
+    "refines": "affine",
+}
+
+
 def _node_summary(
-    edge: KnowledgeEdge, session_id: str, sessions_by_id: dict[str, str]
+    edge: KnowledgeEdge,
+    node_label: str,
+    session_id: str,
+    sessions_by_id: dict[str, str],
 ) -> str:
-    for evidence in edge.evidence:
-        if sessions_by_id.get(evidence.session_id) == session_id:
-            return evidence.excerpt
-    if edge.evidence:
-        return edge.evidence[0].excerpt
-    return f"{edge.relation.value} · {edge.occurrences} observation(s)"
+    excerpt = next(
+        (
+            e.excerpt
+            for e in edge.evidence
+            if sessions_by_id.get(e.session_id) == session_id
+        ),
+        edge.evidence[0].excerpt if edge.evidence else "",
+    )
+    verb = _RELATION_VERB.get(edge.relation.value, edge.relation.value)
+    sessions = len({e.session_id for e in edge.evidence}) or 1
+    base = (
+        f"{node_label} — {verb}, observé sur {sessions} session(s) "
+        f"(confiance {edge.confidence:.0%})."
+    )
+    return f"{base} {excerpt}" if excerpt else base
 
 
 async def api_graph(request: Request) -> Response:
@@ -165,8 +189,59 @@ async def api_graph(request: Request) -> Response:
         cluster["categories"] = dict(
             Counter(s["category"] for s in cluster["sessions"])
         )
+        cluster["topCategory"] = (
+            Counter(s["category"] for s in cluster["sessions"]).most_common(1)[0][0]
+            if cluster["sessions"]
+            else "general"
+        )
         cluster["sessions"].sort(key=lambda s: (s["category"], s["label"]))
-    return JSONResponse({"clusters": payload})
+    return JSONResponse({"clusters": payload, "links": _cluster_links(payload, graph)})
+
+
+def _cluster_links(
+    clusters: list[dict[str, Any]], graph: KnowledgeGraph
+) -> list[dict[str, Any]]:
+    links: list[dict[str, Any]] = []
+    by_cat: dict[str, list[str]] = {}
+    for c in clusters:
+        by_cat.setdefault(c["topCategory"], []).append(c["id"])
+    for members in by_cat.values():
+        for other in members[1:]:
+            links.append({"source": members[0], "target": other, "kind": "related"})
+    cluster_ids = {c["id"] for c in clusters}
+    for edge in graph.edges:
+        if (
+            edge.relation == KnowledgeRelation.REFINES
+            and edge.source_id in cluster_ids
+            and edge.target_id in cluster_ids
+        ):
+            links.append({
+                "source": edge.source_id,
+                "target": edge.target_id,
+                "kind": "user",
+            })
+    return links
+
+
+async def api_link(request: Request) -> Response:
+    from vibe.core.memory._neo4j import Neo4jKnowledgeGraphStore
+
+    try:
+        body = await request.json()
+    except json.JSONDecodeError:
+        return JSONResponse({"error": "invalid json"}, status_code=400)
+    source, target = str(body.get("source", "")), str(body.get("target", ""))
+    if not source or not target or source == target:
+        return JSONResponse({"error": "source and target required"}, status_code=400)
+    dataset = os.environ.get("MNEME_NEO4J_DATASET", "vibe")
+    ok = await asyncio.to_thread(
+        Neo4jKnowledgeGraphStore(_neo4j_config()).add_link,
+        source,
+        target,
+        dataset=dataset,
+    )
+    _cache.clear()
+    return JSONResponse({"success": ok})
 
 
 async def api_session(request: Request) -> Response:
@@ -191,8 +266,8 @@ async def api_session(request: Request) -> Response:
             "type": node.type.value,
             "category": node.category or "general",
             "relation": edge.relation.value,
-            "summary": _node_summary(edge, session.id, sessions_by_id),
-            "evidence": [e.excerpt for e in edge.evidence[:3]],
+            "summary": _node_summary(edge, node.label, session.id, sessions_by_id),
+            "evidence": [e.excerpt for e in edge.evidence[:5]],
         })
     return JSONResponse({
         "id": session.id,
@@ -232,9 +307,17 @@ async def api_suggestions(request: Request) -> Response:
     })
 
 
+def graph_signature() -> tuple[int, int]:
+    dataset = os.environ.get("MNEME_NEO4J_DATASET", "vibe")
+    graph = _load_uncached(dataset)
+    _cache[dataset] = (time.monotonic(), graph)
+    return (len(graph.nodes), len(graph.edges))
+
+
 def session_graph_routes() -> list[Route]:
     return [
         Route("/api/graph", api_graph),
         Route("/api/session/{session_id}", api_session),
         Route("/api/suggestions", api_suggestions),
+        Route("/api/link", api_link, methods=["POST"]),
     ]

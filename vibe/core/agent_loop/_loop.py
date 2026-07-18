@@ -1423,6 +1423,13 @@ class AgentLoop(AgentLoopHooksMixin):  # noqa: PLR0904
                 injected=True,
             )
         )
+        # --- MNEME hook: write the CLI's picks back to the shared graph (app updates) ---
+        if selected:
+            with contextlib.suppress(Exception):
+                from mneme.cli_bridge import record_picks
+
+                await asyncio.to_thread(record_picks, user_msg, selected)
+        # --- end MNEME hook ---
 
     async def _conversation_loop(
         self,

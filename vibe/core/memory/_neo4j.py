@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 import hashlib
 import os
 from typing import Any, LiteralString, cast
+from uuid import uuid4
 
 from neo4j import GraphDatabase, ManagedTransaction
 
@@ -33,8 +35,13 @@ _RELATION_TYPES = {
     KnowledgeRelation.USES: "USES",
     KnowledgeRelation.USED_TOOL: "USED_TOOL",
     KnowledgeRelation.FAILED_WITH: "FAILED_WITH",
+    KnowledgeRelation.REFINES: "REFINES",
 }
 _RELATION_BY_TYPE = {value: relation for relation, value in _RELATION_TYPES.items()}
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
 
 
 class Neo4jKnowledgeGraphStore:
@@ -133,6 +140,97 @@ class Neo4jKnowledgeGraphStore:
             dataset=dataset,
         )
         return [record.data() for record in result]
+
+    def add_link(
+        self,
+        source_id: str,
+        target_id: str,
+        *,
+        dataset: str = "vibe",
+        relation: str = "REFINES",
+        scope: str = "user",
+    ) -> bool:
+        try:
+            with GraphDatabase.driver(self.config.uri, auth=self._auth()) as driver:
+                driver.verify_connectivity()
+                with driver.session(database=self.config.database) as session:
+                    session.run(
+                        "MATCH (s:VibeMemory {memory_id: $s, dataset: $d}) "
+                        "MATCH (t:VibeMemory {memory_id: $t, dataset: $d}) "
+                        "MERGE (s)-[r:REFINES {scope: $scope}]->(t) "
+                        "SET r.confidence = 0.9, r.occurrences = 1, "
+                        "r.generated_at = $ts, r.dataset = $d",
+                        s=source_id,
+                        t=target_id,
+                        d=dataset,
+                        scope=scope,
+                        ts=_now(),
+                    ).consume()
+            return True
+        except Exception as error:
+            logger.warning("Neo4j add_link failed error=%s", error)
+            return False
+
+    def record_cli_session(
+        self,
+        *,
+        session_label: str,
+        project_id: str,
+        project_label: str,
+        concept_ids: list[str],
+        dataset: str = "vibe",
+    ) -> bool:
+        session_id = f"session:cli-{uuid4().hex[:10]}"
+        session_raw = session_id.split(":", 1)[-1]
+        try:
+            with GraphDatabase.driver(self.config.uri, auth=self._auth()) as driver:
+                driver.verify_connectivity()
+                with driver.session(database=self.config.database) as neo:
+                    neo.run(
+                        "CREATE CONSTRAINT vibe_memory_id IF NOT EXISTS "
+                        "FOR (node:VibeMemory) REQUIRE node.memory_id IS UNIQUE"
+                    ).consume()
+                    neo.run(
+                        "MERGE (p:VibeMemory {memory_id: $pid}) "
+                        "SET p:Project, p.node_type = 'project', "
+                        "p.display_label = $plabel, p.name = $plabel, "
+                        "p.dataset = $d, p.generated_at = $ts "
+                        "MERGE (s:VibeMemory {memory_id: $sid}) "
+                        "SET s:Session, s.node_type = 'session', "
+                        "s.display_label = $label, s.name = $label, "
+                        "s.category = 'session', s.dataset = $d, s.generated_at = $ts "
+                        "MERGE (s)-[:IN_PROJECT {scope: $pid}]->(p)",
+                        sid=session_id,
+                        label=session_label,
+                        pid=project_id,
+                        plabel=project_label,
+                        d=dataset,
+                        ts=_now(),
+                    ).consume()
+                    for concept_id in concept_ids:
+                        neo.run(
+                            "MATCH (c:VibeMemory {memory_id: $cid, dataset: $d}) "
+                            "MATCH (p:VibeMemory {memory_id: $pid, dataset: $d}) "
+                            "MERGE (p)-[r:PREFERS {scope: $pid}]->(c) "
+                            "SET r.confidence = 0.9, r.occurrences = 1, "
+                            "r.generated_at = $ts, r.dataset = $d "
+                            "MERGE (e:VibeMemory:Evidence {memory_id: $eid}) "
+                            "SET e.excerpt = $excerpt, e.session_id = $sraw, "
+                            "e.dataset = $d, e.generated_at = $ts "
+                            "MERGE (p)-[:HAS_EVIDENCE {target_id: $cid}]->(e) "
+                            "MERGE (e)-[:SUPPORTS {relation: 'prefers', scope: $pid}]->(c)",
+                            cid=concept_id,
+                            pid=project_id,
+                            d=dataset,
+                            ts=_now(),
+                            eid=f"evidence:cli-{uuid4().hex[:12]}",
+                            excerpt=f"{session_label}: reused {concept_id.split(':')[-1]} from past sessions.",
+                            sraw=session_raw,
+                        ).consume()
+            return True
+        except Exception as error:
+            logger.warning("Neo4j record_cli_session failed error=%s", error)
+            return False
 
     def _auth(self) -> tuple[str, str] | None:
         if not self.config.password_env_var:

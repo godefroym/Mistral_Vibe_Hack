@@ -22,6 +22,7 @@ class KnowledgeRelation(StrEnum):
     USES = auto()
     USED_TOOL = auto()
     FAILED_WITH = auto()
+    REFINES = auto()
 
 
 class KnowledgeEvidence(BaseModel):

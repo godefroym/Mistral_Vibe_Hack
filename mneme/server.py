@@ -54,6 +54,7 @@ class MnemeState:
         self.tokens_saved_total = 0
         self._log_offset = 0
         self._memory_mtime = 0.0
+        self._graph_sig: tuple[int, int] | None = None
 
     @property
     def memory_file(self) -> Path:
@@ -115,12 +116,25 @@ class MnemeState:
             self.tokens_saved_total += self.tokens_saved_for(graph, node_ids)
 
     async def watch(self) -> None:
+        ticks = 0
         while True:
             try:
                 await self._tick()
+                ticks += 1
+                if ticks % 8 == 0:  # ~ every 4s, detect Neo4j graph changes
+                    await self._poll_session_graph()
             except OSError:
                 pass
             await asyncio.sleep(POLL_INTERVAL_S)
+
+    async def _poll_session_graph(self) -> None:
+        with contextlib.suppress(Exception):
+            from mneme.session_graph_api import graph_signature
+
+            sig = await asyncio.to_thread(graph_signature)
+            if sig != self._graph_sig:
+                self._graph_sig = sig
+                await self.broadcast({"type": "graph"})
 
     async def _tick(self) -> None:
         mtime = self.memory_file.stat().st_mtime if self.memory_file.exists() else 0.0

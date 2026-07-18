@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import re
 
@@ -271,6 +272,25 @@ class KnowledgeGraphService:
             )
 
 
+def _shared_neo4j_graph(
+    neo4j_config: Neo4jMemoryConfig | None,
+) -> KnowledgeGraph | None:
+    # The CLI proposes from the same Neo4j graph the web app shows, so both stay
+    # in sync. Falls back to session-log mining when Neo4j is unreachable.
+    config = neo4j_config
+    if config is None or not config.enabled:
+        config = Neo4jMemoryConfig(
+            enabled=True,
+            uri=os.environ.get("MNEME_NEO4J_URI", "bolt://localhost:7687"),
+            username=os.environ.get("MNEME_NEO4J_USER", "neo4j"),
+            password_env_var=os.environ.get("MNEME_NEO4J_PASSWORD_ENV", ""),
+            database=os.environ.get("MNEME_NEO4J_DATABASE", "neo4j"),
+        )
+    dataset = os.environ.get("MNEME_NEO4J_DATASET", "vibe")
+    graph = Neo4jKnowledgeGraphStore(config).load(dataset=dataset)
+    return graph if graph is not None and graph.nodes else None
+
+
 def load_first_turn_memory_suggestions(
     session_config: SessionLoggingConfig,
     *,
@@ -279,6 +299,15 @@ def load_first_turn_memory_suggestions(
     current_project: Path,
     exclude_session_id: str | None = None,
 ) -> list[MemorySuggestion]:
+    shared = _shared_neo4j_graph(neo4j_config)
+    if shared is not None:
+        service = KnowledgeGraphService(session_config)
+        return service.suggestions(
+            shared,
+            prompt=prompt,
+            current_project=current_project,
+            include_all_scopes=True,
+        )
     service = KnowledgeGraphService(session_config, neo4j_config=neo4j_config)
     graph = service.refresh(exclude_session_id=exclude_session_id)
     return service.suggestions(graph, prompt=prompt, current_project=current_project)

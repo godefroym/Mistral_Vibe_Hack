@@ -6,7 +6,7 @@ import { GraphData } from "./types";
 
 export default function App() {
   const [view, setView] = useState<View>("welcome");
-  const [graph, setGraph] = useState<GraphData>({ clusters: [] });
+  const [graph, setGraph] = useState<GraphData>({ clusters: [], links: [] });
   const [tokensSaved, setTokensSaved] = useState(0);
   const [pulsedNodeIds, setPulsedNodeIds] = useState<string[]>([]);
 
@@ -14,9 +14,9 @@ export default function App() {
     try {
       const res = await fetch("/api/graph");
       const data = await res.json();
-      setGraph({ clusters: data.clusters || [] });
+      setGraph({ clusters: data.clusters || [], links: data.links || [] });
     } catch {
-      setGraph({ clusters: [] });
+      setGraph({ clusters: [], links: [] });
     }
   };
 
@@ -69,7 +69,12 @@ export default function App() {
         {view === "welcome" ? (
           <WelcomeScreen onOpenContexte={() => setView("contexte")} />
         ) : (
-          <ContexteGraph graph={graph} pulsedNodeIds={pulsedNodeIds} tokensSaved={tokensSaved} />
+          <ContexteGraph
+            graph={graph}
+            pulsedNodeIds={pulsedNodeIds}
+            tokensSaved={tokensSaved}
+            onGraphChanged={fetchGraph}
+          />
         )}
       </main>
     </div>

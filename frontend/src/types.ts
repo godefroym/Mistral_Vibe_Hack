@@ -13,8 +13,15 @@ export interface Cluster {
   sessions: SessionSummary[];
 }
 
+export interface GraphLink {
+  source: string;
+  target: string;
+  kind: "related" | "user";
+}
+
 export interface GraphData {
   clusters: Cluster[];
+  links: GraphLink[];
 }
 
 export interface SessionNode {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Loader2, Zap, ZoomIn, ZoomOut, RefreshCw } from "lucide-react";
+import { ChevronRight, Loader2, Zap, ZoomIn, ZoomOut, RefreshCw, Link2 } from "lucide-react";
 import {
   Cluster,
   GraphData,
@@ -15,6 +15,7 @@ interface ContexteGraphProps {
   graph: GraphData;
   pulsedNodeIds: string[];
   tokensSaved: number;
+  onGraphChanged: () => void;
 }
 
 type Level = "clusters" | "sessions" | "session";
@@ -48,12 +49,19 @@ function short(label: string, max = 22): string {
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-export default function ContexteGraph({ graph, pulsedNodeIds, tokensSaved }: ContexteGraphProps) {
+export default function ContexteGraph({
+  graph,
+  pulsedNodeIds,
+  tokensSaved,
+  onGraphChanged,
+}: ContexteGraphProps) {
   const [level, setLevel] = useState<Level>("clusters");
   const [cluster, setCluster] = useState<Cluster | null>(null);
   const [session, setSession] = useState<SessionDetail | null>(null);
   const [selectedNode, setSelectedNode] = useState<SessionNode | null>(null);
   const [loading, setLoading] = useState(false);
+  const [linkMode, setLinkMode] = useState(false);
+  const [linkSource, setLinkSource] = useState<string | null>(null);
 
   const [sim, setSim] = useState<SimItem[]>([]);
   const [zoom, setZoom] = useState(1);
@@ -219,7 +227,26 @@ export default function ContexteGraph({ graph, pulsedNodeIds, tokensSaved }: Con
     setSelectedNode(null);
   };
 
-  const onItemClick = (item: SimItem) => {
+  const onItemClick = async (item: SimItem) => {
+    if (linkMode && level === "clusters") {
+      if (!linkSource) {
+        setLinkSource(item.id);
+      } else if (linkSource !== item.id) {
+        try {
+          await fetch("/api/link", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ source: linkSource, target: item.id }),
+          });
+        } catch {
+          /* fail-safe */
+        }
+        setLinkSource(null);
+        setLinkMode(false);
+        onGraphChanged();
+      }
+      return;
+    }
     if (item.kind === "cluster" && item.cluster) openCluster(item.cluster);
     else if (item.kind === "session" && item.sessionSummary) openSession(item.sessionSummary);
     else if (item.kind === "node" && item.node) setSelectedNode(item.node);
@@ -326,7 +353,29 @@ export default function ContexteGraph({ graph, pulsedNodeIds, tokensSaved }: Con
             >
               <RefreshCw className="w-4 h-4" />
             </button>
+            {level === "clusters" && (
+              <button
+                onClick={() => {
+                  setLinkMode((m) => !m);
+                  setLinkSource(null);
+                }}
+                title="Lier deux clusters"
+                className={`p-1.5 rounded-lg border ${
+                  linkMode
+                    ? "bg-mistral-orange text-white border-mistral-orange"
+                    : "bg-paper border-line hover:bg-hover"
+                }`}
+              >
+                <Link2 className="w-4 h-4" />
+              </button>
+            )}
           </div>
+
+          {linkMode && (
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 px-3 py-1.5 rounded-full bg-mistral-orange text-white text-[12px] font-medium shadow">
+              {linkSource ? "Cliquez le second cluster à lier" : "Cliquez un premier cluster"}
+            </div>
+          )}
 
           <svg
             className="w-full h-full"
@@ -361,6 +410,27 @@ export default function ContexteGraph({ graph, pulsedNodeIds, tokensSaved }: Con
                 />
               ))}
 
+              {/* cross-cluster links (related tech + user-created) */}
+              {level === "clusters" &&
+                graph.links.map((link, i) => {
+                  const a = sim.find((n) => n.id === link.source);
+                  const b = sim.find((n) => n.id === link.target);
+                  if (!a || !b) return null;
+                  return (
+                    <line
+                      key={`link-${i}`}
+                      x1={a.x}
+                      y1={a.y}
+                      x2={b.x}
+                      y2={b.y}
+                      stroke={link.kind === "user" ? "#fa500f" : "#c9b8a8"}
+                      strokeWidth={link.kind === "user" ? 2.5 : 1.5}
+                      strokeDasharray={link.kind === "user" ? "none" : "5 5"}
+                      opacity={0.7}
+                    />
+                  );
+                })}
+
               {/* hub */}
               <g transform={`translate(${w / 2}, ${h / 2})`}>
                 <circle r={40} fill="#ffffff" stroke="#e7e4dc" strokeWidth={2} />
@@ -388,16 +458,24 @@ export default function ContexteGraph({ graph, pulsedNodeIds, tokensSaved }: Con
                       filter="url(#cat-glow)"
                       className="pointer-events-none transition-opacity group-hover:opacity-30"
                     />
-                    {(active || pulsed) && (
+                    {(active || pulsed || linkSource === item.id) && (
                       <circle
                         r={item.size + 12}
                         fill="none"
-                        stroke={pulsed ? "#fa500f" : item.color}
+                        stroke={pulsed || linkSource === item.id ? "#fa500f" : item.color}
                         strokeWidth={1.5}
                         strokeDasharray="4 6"
-                        className="spin-slow"
-                        opacity={0.7}
-                      />
+                        opacity={0.75}
+                      >
+                        <animateTransform
+                          attributeName="transform"
+                          type="rotate"
+                          from="0 0 0"
+                          to="360 0 0"
+                          dur="12s"
+                          repeatCount="indefinite"
+                        />
+                      </circle>
                     )}
                     <g className={pulsed ? "node-pulse" : "float-bob"}>
                       <PixelCat pose={poseForCategory(item.category)} color={item.color} size={item.size} />
