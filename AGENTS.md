@@ -218,6 +218,26 @@ Replaces lossy prose "compaction" with a graph of typed, clustered, toggleable m
 - Edge  = { source, target, kind: depends-on|contradicts|refines|part-of }
 - Cluster = { id, name, enabled, manual }   # manual=true → protected from auto re-clustering
 
+## Demo runbook (verified 2026-07-18 ~14:40)
+
+1. Reset state: `cp mneme/store/memory.json .vibe/memory.json && rm -f .vibe/mneme_retrievals.jsonl`
+2. Terminal A: `MNEME_PROJECT_ROOT=$PWD uv run python -m mneme.server` → open http://127.0.0.1:8765
+3. Terminal B: `uv run vibe` (key auto-loads from `~/.vibe/.env`)
+4. **Beat 1** — ask "how must Python commands be run here?" → correct "uv" answer + graph pulse;
+   toggle "Python tooling & style" off in the browser → same question → model guesses wrong (we saw
+   it hallucinate "poetry run"). Toggle back on.
+5. **Beat 2** — quit vibe, relaunch, ask about the TUI event-loop gotcha → recalled, no re-explanation.
+6. **Capture live** — tell vibe a new convention, then ask ANY follow-up question (capture runs at the
+   NEXT turn open, in the background); node appears in the graph ~3s later, auto-assigned to the right
+   cluster. Caveat: in one-shot `vibe -p` runs the process can exit before the background capture
+   finishes — in the interactive TUI this never matters.
+7. **Beat 3** — teach 2-3 related facts on a new topic across turns → they self-form a named cluster;
+   double-click to rename it live.
+8. **Beat 4** — toggle a relevant cluster off, restart the browser tab → orange suggestion banner
+   offers it back, one click reactivates.
+9. Known-broken on this machine, NOT MNEME: `tests/tools/test_grep.py::test_preserves_accents_…`
+   fails on the clean baseline too (locale issue).
+
 ## Task log (append as you work)
 - [x] Task 1: AGENTS.md memory section created (2026-07-18), CLAUDE.md symlinked
 - [x] Task 2: explored fork; hook = `_open_user_turn`; report sent, awaiting go-ahead for M3 core edit
@@ -251,4 +271,8 @@ Replaces lossy prose "compaction" with a graph of typed, clustered, toggleable m
       DISABLED clusters by centroid sim (floor 0.30, top 3), pushes `{"type":"suggestion"}`;
       UI shows an orange banner with one-click activate chips (never auto-activates).
       Verified: disabled "MNEME project" cluster suggested at 0.828 on branch mneme.
-- [ ] M9 compaction replacement (stretch, only if M0–M6 solid before 15:00)
+- [x] Final E2E (2026-07-18 ~14:40): taught "v-prefix GPG-signed tags" in a live continued session →
+      curator captured it, auto-assigned to Git & CI cluster, fresh process recalled it verbatim.
+      Full suite 7879 passed (1 pre-existing env-only failure). All 4 beats verified.
+- [ ] M9 compaction replacement (stretch) — NOT started; core demo is solid, only attempt if
+      explicitly requested before ~15:30
