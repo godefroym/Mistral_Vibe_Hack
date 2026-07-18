@@ -192,13 +192,13 @@ pythonVersion = "3.12"
 reportMissingTypeStubs = false
 reportPrivateImportUsage = false
 
-include = ["vibe/**/*.py", "tests/**/*.py"]
+include = ["vibe/**/*.py", "tests/**/*.py", "mneme/**/*.py"]
 exclude = ["pyinstaller/"]
 venvPath = "."
 venv = ".venv"
 
 [tool.ruff]
-include = ["vibe/**/*.py", "tests/**/*.py"]
+include = ["vibe/**/*.py", "tests/**/*.py", "mneme/**/*.py"]
 exclude = ["pyinstaller/"]
 line-length = 88
 target-version = "py312"

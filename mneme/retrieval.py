@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
+import json
 
 from mneme.config import (
+    KEYWORD_MIN_WORD_LEN,
     NEIGHBOR_EXPANSION,
     SIMILARITY_THRESHOLD,
     TOP_K,
@@ -50,7 +51,7 @@ def _embedding_hits(task: str, candidates: list[Node]) -> list[Node]:
 
 
 def _keyword_hits(task: str, candidates: list[Node]) -> list[Node]:
-    words = {w.lower() for w in task.split() if len(w) > 3}
+    words = {w.lower() for w in task.split() if len(w) >= KEYWORD_MIN_WORD_LEN}
     if not words:
         return []
     scored = [(sum(1 for w in words if w in n.text.lower()), n) for n in candidates]

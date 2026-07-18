@@ -182,7 +182,15 @@ Replaces lossy prose "compaction" with a graph of typed, clustered, toggleable m
   `DEFAULT_MISTRAL_API_ENV_KEY` in `vibe/core/config/_defaults.py`)
 - Models: `ministral-8b-latest` for the curator, `mistral-large-latest` for conflict arbitration
 - Retrieval logs: `.vibe/mneme_retrievals.jsonl` (one line per retrieval — pitch material)
-- mneme/ is plain-Python importable from vibe (same venv); FastAPI server started separately (`uv run python -m mneme.server`)
+- mneme/ is plain-Python importable from vibe (same venv); web server started separately (`uv run python -m mneme.server`)
+- **Starlette instead of FastAPI** for `mneme/server.py` — starlette+uvicorn+websockets are already Vibe deps; zero new packages
+- **UI server is fully decoupled from Vibe**: it watches `.vibe/memory.json` (mtime) and
+  `.vibe/mneme_retrievals.jsonl` (append offset) with a 0.5s poll and pushes WS events
+  (`graph`, `node_retrieved`, `counter`). So the M3 hook never talks to the server — it only
+  appends to files, which `_log_retrieval` already does. Max fail-safety.
+- Server env: `MNEME_PROJECT_ROOT` selects the watched project (default cwd); serves http://127.0.0.1:8765
+- `cytoscape.min.js` (3.30.4) vendored in `mneme/static/` — demo does not depend on wifi/CDN
+- pyproject.toml: added `mneme/**/*.py` to ruff + pyright `include` (config-only change, not core code)
 
 ## Key upstream facts (from exploration, v2.21.0)
 - Entry points: `uv run vibe` (`vibe/cli/entrypoint.py`), agent engine `vibe/core/agent_loop/_loop.py` (class `AgentLoop`)
@@ -203,9 +211,12 @@ Replaces lossy prose "compaction" with a graph of typed, clustered, toggleable m
 - [x] M0 scaffold mneme/ package (committed da26347)
 - [x] M1 graph + persistence — roundtrip + corrupt-file fallback verified (same commit)
 - [~] M2 retrieval — keyword fallback + neighbor expansion verified; embedding path written, needs live-key test
-- [ ] M3 the ONE hook in _open_user_turn (NEEDS USER GO-AHEAD)
-- [ ] M4 live graph UI (Cytoscape + WebSocket, dark theme, #FF7000)
-- [ ] M5 cluster toggle (Beat 1)
+- [x] Session restore (2026-07-18 ~12:30): mneme/ working files were deleted on disk after commit
+      f433fd2 (interrupted session?) — restored via `git restore mneme/`, M0-M2 re-verified green
+- [x] M4 live graph UI — Starlette server + vendored Cytoscape + WS; verified end-to-end
+      (connect→graph, JSONL append→node_retrieved pulse + tokens counter, toggle/rename→persist+broadcast)
+- [~] M5 cluster toggle (Beat 1) — backend + UI done & verified (toggle persists, memory_search
+      filters by cluster.enabled); full beat needs M3 so the agent's answers actually change
 - [ ] M6 cross-session persistence (Beat 2) + pre-seeded memory.json
 - [ ] M7 auto-clustering (Beat 3, should-have)
 - [ ] M8 startup cluster suggestion (Beat 4, should-have)

@@ -8,6 +8,7 @@ TOP_K = 8
 SIMILARITY_THRESHOLD = 0.55  # min cosine sim for a node to count as a hit
 CLUSTER_DISTANCE_THRESHOLD = 0.30  # 1 - cosine sim; below this, nodes co-cluster
 NEIGHBOR_EXPANSION = True
+KEYWORD_MIN_WORD_LEN = 4  # keyword fallback ignores shorter words
 
 EMBED_MODEL = "mistral-embed"
 CURATOR_MODEL = "ministral-8b-latest"
