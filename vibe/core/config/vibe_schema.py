@@ -42,6 +42,7 @@ from vibe.core.config.models import (
     MCPServer,
     MissingAPIKeyError,
     ModelConfig,
+    Neo4jMemoryConfig,
     OtelRedactionMode,
     ProjectContextConfig,
     ProviderConfig,
@@ -288,6 +289,13 @@ class VibeConfigSchema(ConfigSchema):
     )
     console_base_url: Annotated[str, WithReplaceMerge()] = DEFAULT_CONSOLE_BASE_URL
     experimental_teleport_context_summary: Annotated[bool, WithReplaceMerge()] = False
+    experimental_session_memory: Annotated[bool, WithReplaceMerge()] = Field(
+        default=False,
+        description=(
+            "Experimental: derive a local knowledge graph from saved sessions and "
+            "expose relevant preferences and past context to the agent."
+        ),
+    )
     experimental_bash_tool: Annotated[bool, WithReplaceMerge()] = Field(
         default=False,
         description=(
@@ -343,6 +351,9 @@ class VibeConfigSchema(ConfigSchema):
     )
     session_logging: Annotated[SessionLoggingConfig, WithReplaceMerge()] = Field(
         default_factory=SessionLoggingConfig
+    )
+    session_memory_neo4j: Annotated[Neo4jMemoryConfig, WithReplaceMerge()] = Field(
+        default_factory=Neo4jMemoryConfig
     )
     experiments: Annotated[ExperimentsConfig, WithReplaceMerge()] = Field(
         default_factory=ExperimentsConfig

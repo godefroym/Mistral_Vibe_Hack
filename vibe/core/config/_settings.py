@@ -39,6 +39,7 @@ from vibe.core.config.models import (
     MCPServer,
     MissingAPIKeyError,
     ModelConfig,
+    Neo4jMemoryConfig,
     OtelRedactionMode,
     ProjectContextConfig,
     ProviderConfig,
@@ -307,6 +308,13 @@ class VibeConfig(BaseSettings):
         default=False,
         description="Experimental: summarize the current session context when teleporting to Vibe Code.",
     )
+    experimental_session_memory: bool = Field(
+        default=False,
+        description=(
+            "Experimental: derive a local knowledge graph from saved sessions and "
+            "expose relevant preferences and past context to the agent."
+        ),
+    )
     experimental_bash_tool: bool = Field(
         default=False,
         description=(
@@ -342,6 +350,7 @@ class VibeConfig(BaseSettings):
     project_context: ProjectContextConfig = Field(default_factory=ProjectContextConfig)
     experiments: ExperimentsConfig = Field(default_factory=ExperimentsConfig)
     session_logging: SessionLoggingConfig = Field(default_factory=SessionLoggingConfig)
+    session_memory_neo4j: Neo4jMemoryConfig = Field(default_factory=Neo4jMemoryConfig)
     tools: dict[str, dict[str, Any]] = Field(default_factory=dict)
     tool_paths: list[Path] = Field(
         default_factory=list,

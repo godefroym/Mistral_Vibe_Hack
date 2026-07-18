@@ -86,6 +86,21 @@ class CommandRegistry:
                 description="Show path to current interaction log file",
                 handler="_show_log_path",
             ),
+            "memory": Command(
+                aliases=frozenset(["/memory"]),
+                description="Show the local knowledge graph derived from past sessions",
+                handler="_show_memory",
+            ),
+            "memory-graph": Command(
+                aliases=frozenset(["/memory-graph"]),
+                description="Open an interactive visualization of session memory",
+                handler="_show_memory_graph",
+            ),
+            "memory-neo4j": Command(
+                aliases=frozenset(["/memory-neo4j"]),
+                description="Sync session memory to Neo4j and open Neo4j Browser",
+                handler="_sync_memory_neo4j",
+            ),
             "debug": Command(
                 aliases=frozenset(["/debug"]),
                 description="Toggle debug console",

@@ -335,6 +335,19 @@ def _get_headless_section() -> str:
     )
 
 
+def _get_session_memory_section(tool_manager: ToolManager) -> str:
+    if "recall_memory" not in tool_manager.available_tools:
+        return ""
+    return (
+        "# Persistent Session Memory\n\n"
+        "Past project context is available through the `recall_memory` tool. Use it "
+        "when the user refers to a previous decision or approach, when information "
+        "appears missing after context compaction, or before repeating something that "
+        "previously failed. Do not retrieve facts already present in the current "
+        "conversation. Current user instructions always override recalled memory."
+    )
+
+
 def get_universal_system_prompt(
     tool_manager: ToolManager,
     config: AnyVibeConfig,
@@ -355,6 +368,10 @@ def get_universal_system_prompt(
 
     if config.include_model_info:
         sections.append(f"Your model name is: `{config.active_model}`")
+
+    memory_section = _get_session_memory_section(tool_manager)
+    if memory_section:
+        sections.append(memory_section)
 
     if config.include_prompt_detail:
         sections.append(_get_os_system_prompt())

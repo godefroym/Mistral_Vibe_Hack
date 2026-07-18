@@ -2,6 +2,20 @@
 
 This directory contains scripts that support project versioning and deployment workflows.
 
+## Neo4j session-memory demo
+
+Start the localhost-only Neo4j container and seed a deterministic graph with 12
+projects and 96 sessions:
+
+```bash
+docker compose -f compose.neo4j.yml up -d
+uv run python scripts/seed_neo4j_demo.py --no-auth
+```
+
+The script also writes a JSON export and interactive HTML visualization under
+`~/.vibe/demo-memory`. Run it again whenever you want to reset the `demo`
+dataset without touching the `sessions` dataset built from real Vibe sessions.
+
 ## Versioning
 
 ### Usage

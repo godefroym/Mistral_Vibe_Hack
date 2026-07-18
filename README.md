@@ -747,6 +747,90 @@ vibe --resume abc123
 
 Session logging must be enabled in your configuration for these features to work.
 
+#### Experimental Session Memory
+
+Vibe can derive a local knowledge graph from saved sessions, including explicit
+preferences, technologies, tools used, tool failures, prompts, responses, and
+compaction summaries. Enable it in
+`config.toml`:
+
+```toml
+experimental_session_memory = true
+```
+
+On the first prompt of a new session, Vibe selects up to three relevant
+preferences and asks for confirmation with a multi-select checklist before
+acting. Unchecked suggestions are ignored, and the free-text option can be used
+to provide a project-specific correction.
+
+The model also receives a read-only `recall_memory` tool. It can call this tool
+when a previous decision is referenced, when context appears to be missing after
+compaction, or before repeating an approach that failed. Retrieval is scoped to
+the current project plus global preferences by default; the model can explicitly
+search other projects when needed. Current user instructions always override
+recalled memory.
+
+Use `/memory` to inspect the graph for
+the current project, or `/memory-graph` to generate and open an interactive
+browser visualization. The graph is stored locally as `knowledge_graph.json`
+under `session_logging.save_dir`; its visualization is written beside it as
+`knowledge_graph.html`. Both are rebuilt from at most the 50 latest sessions.
+
+##### Neo4j backend
+
+The same typed graph can also be synchronized to a real Neo4j database. The
+JSON file remains a local cache/export, while Neo4j stores `User`, `Project`,
+`Session`, `Memory`, `Concept`, `Tool`, and `Evidence` nodes with native
+relationships such as `RECORDED`, `PREFERS`, `USED_TOOL`, `FAILED_WITH`, and
+`AVOIDS`. `recall_memory` reads the synchronized `sessions` dataset from Neo4j
+and falls back to the local graph if the database is unavailable.
+
+For a local, localhost-only hackathon instance without authentication:
+
+```bash
+docker compose -f compose.neo4j.yml up -d
+```
+
+Then add this configuration to `~/.vibe/config.toml`:
+
+```toml
+[session_memory_neo4j]
+enabled = true
+uri = "bolt://localhost:7687"
+username = "neo4j"
+password_env_var = ""
+database = "neo4j"
+browser_url = "http://localhost:7474"
+```
+
+Use `/memory-neo4j` to rebuild the memory, synchronize it, and open Neo4j
+Browser. For an authenticated server or Neo4j Aura, set `uri`, `username`, and
+`database`, put the password in an environment variable, and set
+`password_env_var` to that variable's name. Credentials are never stored in the
+graph or configuration.
+
+To populate a dense demo graph with 12 projects, 96 sessions, hundreds of
+observations, tool failures, and supporting evidence:
+
+```bash
+uv run python scripts/seed_neo4j_demo.py --no-auth
+```
+
+The demo is stored in a separate `demo` dataset, so synchronizing real Vibe
+sessions does not erase it. In Neo4j Browser, this query shows the main topology
+without expanding every evidence node:
+
+```cypher
+MATCH path=(project:Project {dataset: "demo"})-[relation]->(target:VibeMemory)
+WHERE NOT target:Evidence
+RETURN path
+LIMIT 250
+```
+
+The Compose file binds Neo4j only to `127.0.0.1`. Its default no-auth mode is
+intended for local demos only; set `NEO4J_AUTH=neo4j/<password>` and configure
+`NEO4J_PASSWORD` before using it beyond that scenario.
+
 #### Working Directory Control
 
 Use the `--workdir` option to specify a working directory:

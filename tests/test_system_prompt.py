@@ -7,6 +7,7 @@ import pytest
 
 from tests.conftest import build_test_vibe_config
 from vibe.core.agents import AgentManager
+from vibe.core.config import SessionLoggingConfig
 from vibe.core.config.orchestrator_legacy import LegacyConfigOrchestrator
 from vibe.core.scratchpad import init_scratchpad
 from vibe.core.skills.manager import SkillManager
@@ -204,6 +205,43 @@ def test_headless_section_absent_by_default() -> None:
     )
 
     assert "Headless Mode" not in prompt
+
+
+def test_session_memory_tool_adds_recall_instructions(tmp_path) -> None:
+    config = build_test_vibe_config(
+        experimental_session_memory=True,
+        session_logging=SessionLoggingConfig(save_dir=str(tmp_path), enabled=True),
+        include_model_info=False,
+        include_commit_signature=False,
+    )
+    tool_manager = ToolManager(lambda: config)
+    skill_manager = SkillManager(lambda: config)
+    agent_manager = AgentManager(LegacyConfigOrchestrator(config))
+
+    prompt = get_universal_system_prompt(
+        tool_manager, config, skill_manager, agent_manager
+    )
+
+    assert "# Persistent Session Memory" in prompt
+    assert "`recall_memory` tool" in prompt
+    assert "Current user instructions always override" in prompt
+
+
+def test_session_memory_recall_instructions_are_absent_when_disabled() -> None:
+    config = build_test_vibe_config(
+        experimental_session_memory=False,
+        include_model_info=False,
+        include_commit_signature=False,
+    )
+    tool_manager = ToolManager(lambda: config)
+    skill_manager = SkillManager(lambda: config)
+    agent_manager = AgentManager(LegacyConfigOrchestrator(config))
+
+    prompt = get_universal_system_prompt(
+        tool_manager, config, skill_manager, agent_manager
+    )
+
+    assert "Persistent Session Memory" not in prompt
 
 
 def test_current_date_placeholder_substituted_in_prompt() -> None:

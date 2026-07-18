@@ -84,7 +84,7 @@ class AgentProfile:
         )
 
 
-CHAT_AGENT_TOOLS = ["grep", "read_file", "ask_user_question", "task"]
+CHAT_AGENT_TOOLS = ["grep", "read_file", "ask_user_question", "recall_memory", "task"]
 
 
 def _plan_overrides() -> dict[str, Any]:
