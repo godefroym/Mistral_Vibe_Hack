@@ -139,7 +139,7 @@ build-backend = "hatchling.build"
 allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
-include = ["vibe/"]
+include = ["vibe/", "mneme/"]
 
 [project.scripts]
 vibe = "vibe.cli.entrypoint:main"

@@ -191,6 +191,19 @@ Replaces lossy prose "compaction" with a graph of typed, clustered, toggleable m
 - Server env: `MNEME_PROJECT_ROOT` selects the watched project (default cwd); serves http://127.0.0.1:8765
 - `cytoscape.min.js` (3.30.4) vendored in `mneme/static/` — demo does not depend on wifi/CDN
 - pyproject.toml: added `mneme/**/*.py` to ruff + pyright `include` (config-only change, not core code)
+- pyproject.toml: `[tool.hatch.build.targets.wheel] include` now ships `mneme/` too (editable .pth already
+  put repo root on sys.path, so `uv run vibe` imports mneme; this makes built wheels correct as well)
+- API key resolution: `mneme.config.api_key()` = `MISTRAL_API_KEY` env → fallback parse of `$CWD/.env`
+  (python-dotenv, already a Vibe dep). Key also installed to `~/.vibe/.env` so Vibe itself finds it.
+  Repo `.env` normalized to `MISTRAL_API_KEY=...` (was `mistral-api-key = ...`, which nothing reads).
+- **Kill switch: `MNEME_DISABLED=1` no-ops recall + capture** (checked call-time in `mneme/hook.py`).
+  Set autouse in `tests/conftest.py` — vibe's e2e tests mock the Mistral API with respx + a scripted
+  fake and set `MISTRAL_API_KEY=mock`, so a live curator call would eat scripted replies
+  ("coroutine raised StopIteration" in compaction e2e tests — found the hard way).
+- Capture semantics: hook passes the FULL message list; `mneme/hook.py` keeps a per-session cursor and
+  only curates the slice since the previous turn (assistant work lands one turn later — by design).
+  Curator = `ministral-8b-latest`, JSON mode, Pydantic-validated, dedup ≥0.85 cosine, cluster-assign
+  ≥0.70 to nearest centroid, else unclustered. Auto-writes (no approval queue) — demo-first.
 
 ## Key upstream facts (from exploration, v2.21.0)
 - Entry points: `uv run vibe` (`vibe/cli/entrypoint.py`), agent engine `vibe/core/agent_loop/_loop.py` (class `AgentLoop`)
@@ -210,13 +223,19 @@ Replaces lossy prose "compaction" with a graph of typed, clustered, toggleable m
 - [x] Task 2: explored fork; hook = `_open_user_turn`; report sent, awaiting go-ahead for M3 core edit
 - [x] M0 scaffold mneme/ package (committed da26347)
 - [x] M1 graph + persistence — roundtrip + corrupt-file fallback verified (same commit)
-- [~] M2 retrieval — keyword fallback + neighbor expansion verified; embedding path written, needs live-key test
+- [x] M2 retrieval — keyword fallback + neighbor expansion verified; embedding path verified with live key (see below)
 - [x] Session restore (2026-07-18 ~12:30): mneme/ working files were deleted on disk after commit
       f433fd2 (interrupted session?) — restored via `git restore mneme/`, M0-M2 re-verified green
 - [x] M4 live graph UI — Starlette server + vendored Cytoscape + WS; verified end-to-end
       (connect→graph, JSONL append→node_retrieved pulse + tokens counter, toggle/rename→persist+broadcast)
-- [~] M5 cluster toggle (Beat 1) — backend + UI done & verified (toggle persists, memory_search
-      filters by cluster.enabled); full beat needs M3 so the agent's answers actually change
+- [x] M2 retrieval — embedding path verified live (2026-07-18 ~13:45, real mistral-embed calls)
+- [x] M3 agent hook (2026-07-18 ~13:45) — `# --- MNEME hook ---` block in `_open_user_turn`
+      (`contextlib.suppress` + lazy import; `spawn_capture` bg task + `recall_memory` with 10s cap,
+      injected `LLMMessage(role=user, injected=True)`). New: mneme/hook.py, mneme/curator.py.
+      Verified live: `vibe -p` in seeded tmp project → answer "Use uv for all Python commands",
+      retrieval JSONL written; curator captured 2 real nodes in smoke test; corrupt memory.json → no-op.
+- [x] M5 cluster toggle (Beat 1) — COMPLETE & verified live: same prompt with clusters disabled →
+      no retrieval, model hallucinates "poetry run"; enabled → correct "uv" answer
 - [ ] M6 cross-session persistence (Beat 2) + pre-seeded memory.json
 - [ ] M7 auto-clustering (Beat 3, should-have)
 - [ ] M8 startup cluster suggestion (Beat 4, should-have)
