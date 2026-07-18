@@ -11,6 +11,7 @@ NEIGHBOR_EXPANSION = True
 KEYWORD_MIN_WORD_LEN = 4  # keyword fallback ignores shorter words
 DEDUP_THRESHOLD = 0.85  # cosine sim above which a candidate memory is a duplicate
 CLUSTER_ASSIGN_MIN_SIM = 0.70  # min sim to a cluster centroid to join that cluster
+MIN_CLUSTER_SIZE = 2  # singletons stay unclustered until a similar node arrives
 RECALL_TIMEOUT_S = 10.0  # hard cap on retrieval inside the agent turn
 TRANSCRIPT_MAX_MESSAGES = 30
 TRANSCRIPT_MSG_MAX_CHARS = 1500

@@ -6,6 +6,7 @@ import threading
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from mneme.cluster import recluster
 from mneme.config import (
     API_RETRIES,
     API_TIMEOUT_S,
@@ -66,7 +67,8 @@ def curate_and_store(transcript: list[tuple[str, str]]) -> list[Node]:
     with _WRITE_LOCK:
         graph = MemoryGraph.load()
         added = _add_novel(candidates, graph)
-        if added:
+        reclustered = recluster(graph) if added else False
+        if added or reclustered:
             graph.save()
     return added
 

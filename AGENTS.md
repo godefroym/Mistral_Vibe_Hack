@@ -241,6 +241,10 @@ Replaces lossy prose "compaction" with a graph of typed, clustered, toggleable m
       arch cluster, force-push question ↔ git cluster). Seed enriched to 17 nodes / 4 manual
       clusters / 7 edges, all pre-embedded via `uv run python -m mneme.backfill [path]`.
       Canonical demo snapshot = `mneme/store/memory.json`; demo reset = `cp` it to `.vibe/memory.json`.
-- [ ] M7 auto-clustering (Beat 3, should-have)
+- [x] M7 auto-clustering (Beat 3) — `mneme/cluster.py` `recluster()` runs inside the capture write
+      lock. Greedy: unassigned embedded nodes join the nearest non-manual cluster centroid at
+      sim ≥ 0.70, leftovers pair up into new clusters (min size 2, singletons stay unclustered),
+      ministral names them (fallback "Emergent cluster"). Manual clusters never touched — verified
+      with 3 docker notes self-forming a named cluster while all 17 seeds stayed put.
 - [ ] M8 startup cluster suggestion (Beat 4, should-have)
 - [ ] M9 compaction replacement (stretch, only if M0–M6 solid before 15:00)
