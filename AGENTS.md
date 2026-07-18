@@ -249,6 +249,27 @@ real Mistral logo (white pixel-M on red-orange, `MistralMark.tsx`).
   (`.vibe/memory.json` facts) live in a different id space than Neo4j session-graph nodes. The
   badge + tokens counter still react live; unifying the two id spaces is future work.
 
+### Bidirectional CLI ↔ app (shared Neo4j `vibe` graph) — 2026-07-18 ~17:30
+- **CLI reads the same graph the app shows**: `load_first_turn_memory_suggestions`
+  ([service.py]) now loads Neo4j `vibe` (localhost, `_shared_neo4j_graph`, `include_all_scopes`)
+  and falls back to session-log mining only if Neo4j is down. So the first-turn AskUserQuestion
+  proposes the exact nodes visible in the web app.
+- **CLI writes back**: after the user picks memories, `_confirm_first_turn_session_memory` calls
+  `mneme/cli_bridge.record_picks` → `Neo4jKnowledgeGraphStore.record_cli_session` creates a
+  "CLI requests" project + a session labelled with the prompt + PREFERS edges to the chosen
+  concepts. Verified: prompt "site pour mon club de théâtre" → picks React/Tailwind/Next.js →
+  new cluster appears in `/api/graph`.
+- **App live-updates**: the server polls Neo4j every ~4s (`_poll_session_graph` →
+  `graph_signature`) and broadcasts `{"type":"graph"}`; the React app refetches.
+- **Editable graph**: `/api/graph` returns `links` (auto "related" links between clusters that
+  share their dominant category — e.g. all front-end projects — plus user `REFINES` links).
+  The Contexte view has a **link mode** (Link2 button) → click two clusters → `POST /api/link`
+  persists a `REFINES` edge in Neo4j (new `KnowledgeRelation.REFINES`, round-trips through
+  `load()`). Node summaries are longer (relation + session count + confidence + evidence).
+- Setup once: `docker compose -f compose.neo4j.yml up -d && uv run python -m mneme.seed_real`.
+- Note: the interactive first-turn pick needs the TUI (`uv run vibe`, `experimental_session_memory
+  = true` in `~/.vibe/config.toml`); the read + write-back layers are verified headless.
+
 Demo v2: `docker compose -f compose.neo4j.yml up -d && uv run python -m mneme.seed_real`, then
 `MNEME_PROJECT_ROOT=$PWD uv run python -m mneme.server` → open http://127.0.0.1:8765 → "Bon
 retour" + memory suggestions; click **Contexte** → zoom clusters → sessions → nodes.
