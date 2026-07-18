@@ -1,40 +1,59 @@
-export interface KeyPoint {
+export interface SessionSummary {
   id: string;
-  text: string;
-  checked: boolean;
+  label: string;
+  category: string;
+  nodeCount: number;
 }
 
-export interface ConversationNode {
+export interface Cluster {
   id: string;
-  title: string;
-  category: "functions" | "techniques" | "reasoning" | "creative" | "development" | "stitched";
-  keyPoints: KeyPoint[];
-  summary: string;
-  textContent: string;
-  createdAt: string;
-  // Graph properties (dynamic or persisted)
-  x?: number;
-  y?: number;
-  vx?: number;
-  vy?: number;
-  size: number;
-  color: string;
-}
-
-export interface ConversationLink {
-  source: string;
-  target: string;
-}
-
-export interface ChatMessage {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  referencedNodes?: { id: string; title: string; color: string }[];
-  timestamp: Date;
+  label: string;
+  sessionCount: number;
+  categories: Record<string, number>;
+  sessions: SessionSummary[];
 }
 
 export interface GraphData {
-  nodes: ConversationNode[];
-  links: ConversationLink[];
+  clusters: Cluster[];
+}
+
+export interface SessionNode {
+  id: string;
+  label: string;
+  type: string;
+  category: string;
+  relation: string;
+  summary: string;
+  evidence: string[];
+}
+
+export interface SessionDetail {
+  id: string;
+  label: string;
+  category: string;
+  nodes: SessionNode[];
+}
+
+export interface Suggestion {
+  label: string;
+  description: string;
+  category: string;
+  confidence: number;
+  evidenceCount: number;
+}
+
+export const CATEGORY_COLORS: Record<string, string> = {
+  language: "#fa500f",
+  framework: "#7c3aed",
+  api: "#0ea5e9",
+  color: "#e11d48",
+  theme: "#f59e0b",
+  database: "#059669",
+  architecture: "#2563eb",
+  tool: "#78716c",
+  general: "#a8a29e",
+};
+
+export function categoryColor(category: string): string {
+  return CATEGORY_COLORS[category] || CATEGORY_COLORS.general;
 }

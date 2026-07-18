@@ -1,39 +1,37 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600;700&display=swap');
 @import "tailwindcss";
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  --font-display: "Space Grotesk", sans-serif;
-  
-  --color-mistral-orange: #FF8205;
-  --color-mistral-dark: #0a0a0a;
-  --color-mistral-sidebar: #111111;
-  --color-mistral-panel: #0d0d0d;
-  --color-mistral-border: #262626;
+
+  --color-paper: #faf9f5;
+  --color-sidebar: #f3f1ec;
+  --color-ink: #1a1a19;
+  --color-muted: #78756e;
+  --color-line: #e7e4dc;
+  --color-hover: #ebe8e1;
+  --color-mistral-orange: #fa500f;
+  --color-mistral-amber: #ff8205;
+  --color-mistral-gold: #ffd21e;
 }
 
-/* Custom styles for a beautiful Obsidian-style memory space */
-.nebula-bg {
-  background-color: #0a0a0a;
-  background-image: 
-    radial-gradient(circle at 20% 30%, rgba(242, 125, 38, 0.08) 0%, transparent 40%),
-    radial-gradient(circle at 80% 70%, rgba(162, 89, 255, 0.06) 0%, transparent 40%);
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }
 
-/* Scrollbar customization */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: #262626;
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #3f3f46;
-}
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #d9d5cb; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #c7c2b5; }
 
+@keyframes node-pulse {
+  0% { transform: scale(1); filter: brightness(1); }
+  40% { transform: scale(1.35); filter: brightness(1.2); }
+  100% { transform: scale(1); filter: brightness(1); }
+}
+.node-pulse { animation: node-pulse 1.4s ease-in-out; }
