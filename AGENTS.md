@@ -218,6 +218,41 @@ Replaces lossy prose "compaction" with a graph of typed, clustered, toggleable m
 - Edge  = { source, target, kind: depends-on|contradicts|refines|part-of }
 - Cluster = { id, name, enabled, manual }   # manual=true → protected from auto re-clustering
 
+## Fusion v2 (2026-07-18 ~17:00) — hierarchical session graph + live Neo4j + Le Chat front
+
+Second pass after review. The React front is now a faithful **Le Chat Work** clone
+(`chat.mistral.ai/work`): sidebar (Chat/Work/Code, Nouveau chat, **Contexte**, Planifiées,
+Projets, Chats, user card, Passez à Pro), welcome "Bon retour, Wassim", light cream charte,
+real Mistral logo (white pixel-M on red-orange, `MistralMark.tsx`).
+
+- **Data = session-mined KnowledgeGraph (teammate's) via live Neo4j**, not the flat MNEME
+  facts. `vibe/core/memory/_neo4j.py` gained `load(dataset)` (read; was write-only). Neo4j runs
+  via `docker compose -f compose.neo4j.yml up -d`. The believable demo graph is seeded by
+  **`uv run python -m mneme.seed_real`** → Neo4j dataset **`vibe`** (real repos vibe-cli /
+  checkout-service / web-dashboard / ml-gateway / data-pipeline / mobile-api, real stacks,
+  real session topics + evidence). The old fictional `_demo.py` "FireWatch" dataset reads as
+  mocked — do NOT use it for the graph. API source: Neo4j `load()` → JSON `refresh()` fallback.
+- **Hierarchical API** `mneme/session_graph_api.py`: `GET /api/graph` (clusters→sessions by
+  category, no summaries), `GET /api/session/{id}` (inner nodes + summaries + evidence, lazy),
+  `GET /api/suggestions?prompt=` (reuses `KnowledgeGraphService.suggestions`, new
+  `include_all_scopes` flag; avoidance kept scope-aware). Served alongside planet_api; the old
+  MNEME cytoscape REST moved to `/api/mneme-graph`.
+- **Contexte graph** (`ContexteGraph.tsx` + `PixelCat.tsx`): the animated pixel-cat galaxy from
+  UI_Example (spring force layout, glow, zoom/pan/drag, orbital rings) that the user liked,
+  re-applied to the 3-level hierarchy — click a cluster-cat → its sessions (sorted by category)
+  → a session's reasoning-node cats; **summaries only on click** (right `DetailsPanel`). Light
+  Le Chat theme. WS badge "N mémoire(s) rappelée(s)" + tokens counter stay live.
+- **CLI proposes the URL**: `mneme/launcher.py` (`is_running`/`ensure_server`, spawns the server
+  if down); TUI prints `🧠 MNEME memory graph → http://127.0.0.1:8765` at startup and
+  `/memory-graph` opens the live app.
+- **Known gap**: the WS `node_retrieved` pulse can't light a specific cat — MNEME recall ids
+  (`.vibe/memory.json` facts) live in a different id space than Neo4j session-graph nodes. The
+  badge + tokens counter still react live; unifying the two id spaces is future work.
+
+Demo v2: `docker compose -f compose.neo4j.yml up -d && uv run python -m mneme.seed_real`, then
+`MNEME_PROJECT_ROOT=$PWD uv run python -m mneme.server` → open http://127.0.0.1:8765 → "Bon
+retour" + memory suggestions; click **Contexte** → zoom clusters → sessions → nodes.
+
 ## Fusion branch (2026-07-18 ~15:30) — best of both + Memory Planet front
 
 Branch `fusion` = teammate's `origin/agent/neo4j-knowledge-graph` (session-log mining,
