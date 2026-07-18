@@ -6,7 +6,6 @@ import {
   Clock,
   FolderPlus,
   ChevronDown,
-  ChevronsUpDown,
   MessageSquare,
 } from "lucide-react";
 import MistralMark from "./MistralMark";
@@ -113,19 +112,6 @@ export default function Sidebar({ view, onSelectView, onNewChat, chats }: Sideba
             <span className="truncate">{chat}</span>
           </button>
         ))}
-      </div>
-
-      <div className="p-2 border-t border-line">
-        <button className="w-full flex items-center gap-2.5 px-2 py-2 rounded-lg hover:bg-hover transition-colors">
-          <span className="w-7 h-7 rounded-full bg-[#3b3a37] text-white text-[11px] font-semibold flex items-center justify-center">
-            WB
-          </span>
-          <span className="flex flex-col items-start leading-tight">
-            <span className="text-[13px] font-medium">Personal</span>
-            <span className="text-[11px] text-muted">Free</span>
-          </span>
-          <ChevronsUpDown className="w-3.5 h-3.5 text-muted ml-auto" />
-        </button>
       </div>
     </aside>
   );

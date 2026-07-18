@@ -391,6 +391,7 @@ class ChatScroll(VerticalScroll):
 
 PRUNE_LOW_MARK = 1000
 PRUNE_HIGH_MARK = 1500
+MEMORY_CHAT_EXCERPT_CHARS = 400
 DOUBLE_ESC_DELAY = 0.2
 MODE_SWITCH_SPINNER_DELAY = 0.5
 
@@ -3073,6 +3074,45 @@ class VibeApp(App):  # noqa: PLR0904
         await self._mount_and_scroll(
             UserCommandMessage(f"{status} the MNEME memory graph: {url}")
         )
+
+    async def _show_memory_chat(self, **kwargs: Any) -> None:
+        try:
+            from mneme.conversation import read_turns
+            from mneme.launcher import SERVER_URL
+
+            turns = await asyncio.to_thread(read_turns, Path.cwd())
+        except Exception as error:
+            await self._mount_and_scroll(
+                ErrorMessage(
+                    f"Failed to read the shared conversation: {error}",
+                    collapsed=self._tools_collapsed,
+                )
+            )
+            return
+        if not turns:
+            await self._mount_and_scroll(
+                UserCommandMessage(
+                    "No shared MNEME conversation yet. Talk to the memory app at "
+                    f"{SERVER_URL} and it will show up here."
+                )
+            )
+            return
+
+        lines = ["### Shared MNEME conversation", ""]
+        for turn in turns[-12:]:
+            role = str(turn.get("role", "?"))
+            source = str(turn.get("source", "app"))
+            content = " ".join(str(turn.get("content", "")).split())
+            if len(content) > MEMORY_CHAT_EXCERPT_CHARS:
+                content = content[:MEMORY_CHAT_EXCERPT_CHARS] + "…"
+            who = "**You**" if role == "user" else "**MNEME**"
+            lines.append(f"{who} _({source})_ — {content}")
+            memories = [str(m) for m in turn.get("memories", []) if m]
+            if memories:
+                lines.append(f"  ↳ used memories: `{'`, `'.join(memories)}`")
+            lines.append("")
+        lines.append(f"Open the graph: {SERVER_URL}")
+        await self._mount_and_scroll(UserCommandMessage("\n".join(lines)))
 
     async def _sync_memory_neo4j(self, **kwargs: Any) -> None:
         from vibe.core.memory import sync_project_memory_to_neo4j

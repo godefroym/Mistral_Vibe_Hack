@@ -13,7 +13,7 @@ export interface ChatMessage {
 interface ChatViewProps {
   messages: ChatMessage[];
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
-  onOpenContexte: () => void;
+  onOpenContexte: (highlight?: string) => void;
   onGraphChanged: () => void;
 }
 
@@ -168,16 +168,30 @@ export default function ChatView({
               <div key={i} className="flex gap-3 animate-fade-in-up">
                 <MistralMark size={22} />
                 <div className="flex-1 min-w-0">
-                  {m.memories && m.memories.length > 0 && (
-                    <button
-                      onClick={onOpenContexte}
-                      className="mb-2 inline-flex items-center gap-1.5 text-[12px] text-muted hover:text-ink border border-line rounded-full px-2.5 py-1"
-                    >
-                      <Brain className="w-3.5 h-3.5 text-mistral-orange" />
-                      Recalled from memory: {m.memories.join(", ")}
-                    </button>
-                  )}
                   <Markdown text={m.content} />
+                  {m.memories && m.memories.length > 0 && (
+                    <div className="mt-4 pt-3 border-t border-line">
+                      <div className="flex items-center gap-1.5 mb-2 text-[12px] text-muted">
+                        <Brain className="w-3.5 h-3.5 text-mistral-orange" />
+                        Answered using {m.memories.length}{" "}
+                        {m.memories.length === 1 ? "memory" : "memories"} — click one to
+                        open it in the graph
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {m.memories.map((label) => (
+                          <button
+                            key={label}
+                            onClick={() => onOpenContexte(label)}
+                            className="group inline-flex items-center gap-1.5 text-[12.5px] border border-line hover:border-mistral-orange hover:bg-mistral-orange/5 rounded-full pl-2.5 pr-2 py-1 transition-colors"
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-mistral-orange" />
+                            {label}
+                            <Network className="w-3 h-3 text-muted group-hover:text-mistral-orange" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             )

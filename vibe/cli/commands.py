@@ -96,6 +96,11 @@ class CommandRegistry:
                 description="Open an interactive visualization of session memory",
                 handler="_show_memory_graph",
             ),
+            "memory-chat": Command(
+                aliases=frozenset(["/memory-chat"]),
+                description="Show the shared MNEME conversation (CLI + web app)",
+                handler="_show_memory_chat",
+            ),
             "memory-neo4j": Command(
                 aliases=frozenset(["/memory-neo4j"]),
                 description="Sync session memory to Neo4j and open Neo4j Browser",

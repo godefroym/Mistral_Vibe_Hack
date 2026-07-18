@@ -11,6 +11,36 @@ export default function App() {
   const [tokensSaved, setTokensSaved] = useState(0);
   const [pulsedNodeIds, setPulsedNodeIds] = useState<string[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [highlight, setHighlight] = useState<string | null>(null);
+
+  const openContexte = (label?: string) => {
+    setHighlight(label ?? null);
+    setView("contexte");
+  };
+
+  // The CLI writes into the same transcript: show its turns here too.
+  const loadConversation = async () => {
+    try {
+      const res = await fetch("/api/conversation");
+      const data = await res.json();
+      const turns = (data.turns || []) as {
+        role: string;
+        content: string;
+        memories?: string[];
+      }[];
+      if (turns.length === 0) return;
+      setMessages(
+        turns.map((t) => ({
+          role: t.role === "assistant" ? "assistant" : "user",
+          content: t.content,
+          memories: t.memories,
+        }))
+      );
+      setView((v) => (v === "welcome" ? "chat" : v));
+    } catch {
+      /* keep the local conversation */
+    }
+  };
 
   const fetchGraph = async () => {
     try {
@@ -24,6 +54,7 @@ export default function App() {
 
   useEffect(() => {
     fetchGraph();
+    loadConversation();
   }, []);
 
   // Live updates from the MNEME server: graph changes + retrieval pulses.
@@ -73,7 +104,7 @@ export default function App() {
       <main className="flex-1 h-full flex flex-col min-w-0">
         {view === "welcome" ? (
           <WelcomeScreen
-            onOpenContexte={() => setView("contexte")}
+            onOpenContexte={() => openContexte()}
             onSend={(text) => {
               setMessages([{ role: "user", content: text }]);
               setView("chat");
@@ -83,7 +114,7 @@ export default function App() {
           <ChatView
             messages={messages}
             setMessages={setMessages}
-            onOpenContexte={() => setView("contexte")}
+            onOpenContexte={openContexte}
             onGraphChanged={fetchGraph}
           />
         ) : (
@@ -91,6 +122,7 @@ export default function App() {
             graph={graph}
             pulsedNodeIds={pulsedNodeIds}
             tokensSaved={tokensSaved}
+            highlight={highlight}
             onGraphChanged={fetchGraph}
           />
         )}

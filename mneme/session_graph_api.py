@@ -396,6 +396,19 @@ async def api_chat(request: Request) -> Response:
     if reply is None:
         reply = "[offline] Could not reach the Mistral API — check MISTRAL_API_KEY."
 
+    # One shared transcript so the CLI sees what happened in the app.
+    with contextlib.suppress(Exception):
+        from mneme.conversation import append_turn
+
+        last_user = next(
+            (m["content"] for m in reversed(messages) if m["role"] == "user"), ""
+        )
+        labels = [str(m.get("label", "")) for m in memories]
+        await asyncio.to_thread(append_turn, "user", last_user, source="app")
+        await asyncio.to_thread(
+            append_turn, "assistant", reply, memories=labels, source="app"
+        )
+
     if memories:
         last_user = next(
             (m["content"] for m in reversed(messages) if m["role"] == "user"), ""
@@ -408,6 +421,13 @@ async def api_chat(request: Request) -> Response:
             )
         _cache.clear()
     return JSONResponse({"reply": reply})
+
+
+async def api_conversation(request: Request) -> Response:
+    from mneme.conversation import read_turns
+
+    turns = await asyncio.to_thread(read_turns)
+    return JSONResponse({"turns": turns})
 
 
 async def api_node_toggle(request: Request) -> Response:
@@ -445,4 +465,5 @@ def session_graph_routes() -> list[Route]:
         Route("/api/link", api_link, methods=["POST"]),
         Route("/api/chat", api_chat, methods=["POST"]),
         Route("/api/node/{node_id}/toggle", api_node_toggle, methods=["POST"]),
+        Route("/api/conversation", api_conversation),
     ]

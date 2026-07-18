@@ -15,6 +15,7 @@ interface ContexteGraphProps {
   graph: GraphData;
   pulsedNodeIds: string[];
   tokensSaved: number;
+  highlight?: string | null;
   onGraphChanged: () => void;
 }
 
@@ -53,6 +54,7 @@ export default function ContexteGraph({
   graph,
   pulsedNodeIds,
   tokensSaved,
+  highlight,
   onGraphChanged,
 }: ContexteGraphProps) {
   const [level, setLevel] = useState<Level>("clusters");
@@ -377,6 +379,13 @@ export default function ContexteGraph({
             </div>
           )}
 
+          {highlight && !linkMode && (
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 px-3 py-1.5 rounded-full bg-paper border border-mistral-orange text-[12px] shadow animate-fade-in">
+              Showing where <span className="font-semibold">{highlight}</span> lives — open
+              a cluster, then a session
+            </div>
+          )}
+
           <svg
             className="w-full h-full"
             onMouseDown={onBgDown}
@@ -444,6 +453,9 @@ export default function ContexteGraph({
                 const pulsed = item.kind === "node" && pulsedNodeIds.includes(item.id);
                 const active = selectedNode?.id === item.id;
                 const asleep = item.kind === "node" && item.node?.enabled === false;
+                const spotlighted = Boolean(
+                  highlight && item.node?.label === highlight
+                );
                 return (
                   <g
                     key={item.id}
@@ -459,11 +471,15 @@ export default function ContexteGraph({
                       filter="url(#cat-glow)"
                       className="pointer-events-none transition-opacity group-hover:opacity-30"
                     />
-                    {(active || pulsed || linkSource === item.id) && (
+                    {(active || pulsed || spotlighted || linkSource === item.id) && (
                       <circle
                         r={item.size + 12}
                         fill="none"
-                        stroke={pulsed || linkSource === item.id ? "#fa500f" : item.color}
+                        stroke={
+                          pulsed || spotlighted || linkSource === item.id
+                            ? "#fa500f"
+                            : item.color
+                        }
                         strokeWidth={1.5}
                         strokeDasharray="4 6"
                         opacity={0.75}
@@ -478,7 +494,15 @@ export default function ContexteGraph({
                         />
                       </circle>
                     )}
-                    <g className={pulsed ? "node-pulse" : asleep ? undefined : "float-bob"}>
+                    <g
+                      className={
+                        pulsed || spotlighted
+                          ? "node-pulse"
+                          : asleep
+                            ? undefined
+                            : "float-bob"
+                      }
+                    >
                       <PixelCat
                         pose={asleep ? "sleeping" : poseForCategory(item.category)}
                         color={item.color}
