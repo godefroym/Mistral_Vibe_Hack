@@ -152,3 +152,127 @@ In Cursor / Pyright, the "Add import" quick fix is missing — use the workspace
 - Suggest to add new rules to AGENTS.md based on user input or PR comments, when a change request could be generalized as a rule.
 - Suggest updates to the README.md file according to feature changes or additions
 - Keep the builtin Vibe Skill (`vibe/core/skills/builtins/vibe.py`) up-to-date. It documents the CLI's features, such as args, flags, config options and persistence, commands, built-in agents, file discovery logic.
+
+---
+
+# MNEME build (hackathon fork — session memory for the build agent)
+
+> This section is the working memory for the MNEME hackathon build. Everything above
+> is upstream Vibe's contributor guide — keep following it (uv, ruff, pyright, style).
+
+## What we're building
+MNEME: a persistent, structured memory graph for Mistral Vibe, integrated into this fork.
+Replaces lossy prose "compaction" with a graph of typed, clustered, toggleable memory nodes.
+
+## Golden rules
+- Demo-first. Each milestone runs end-to-end before the next. Commit after each.
+- No DB, no over-engineering. JSON on disk. Fail-safe on every external call.
+- MNEME lives in `mneme/` (isolated, repo root — NOT under `vibe/`). Exactly ONE call site inside Vibe's code.
+- All external calls: 20s timeout, 1 retry, graceful fallback. Never crash/freeze the demo.
+
+## Architecture decisions (update as they're made)
+- **Integration hook location: `AgentLoop._open_user_turn` in `vibe/core/agent_loop/_loop.py` (~line 1284)**.
+  It appends the user message then already injects context via `_inject_invoked_skill` /
+  `_inject_mentioned_files` — MNEME follows that exact idiom. One `# --- MNEME hook ---` block does BOTH:
+  (a) capture durable learnings from the messages accumulated since the previous user turn (write),
+  (b) `memory_search(user_msg)` → append `LLMMessage(role=user, injected=True)` with retrieved memory (read).
+  Rationale: single touchpoint, runs once per user turn, sees full history, native injection pattern.
+- Memory file path: `.vibe/memory.json` (per project, repo root of the *target* project, via Path.cwd())
+- Embeddings: Mistral `mistral-embed`, key from `MISTRAL_API_KEY` env (Vibe's own default:
+  `DEFAULT_MISTRAL_API_ENV_KEY` in `vibe/core/config/_defaults.py`)
+- Models: `ministral-8b-latest` for the curator, `mistral-large-latest` for conflict arbitration
+- Retrieval logs: `.vibe/mneme_retrievals.jsonl` (one line per retrieval — pitch material)
+- mneme/ is plain-Python importable from vibe (same venv); web server started separately (`uv run python -m mneme.server`)
+- **Starlette instead of FastAPI** for `mneme/server.py` — starlette+uvicorn+websockets are already Vibe deps; zero new packages
+- **UI server is fully decoupled from Vibe**: it watches `.vibe/memory.json` (mtime) and
+  `.vibe/mneme_retrievals.jsonl` (append offset) with a 0.5s poll and pushes WS events
+  (`graph`, `node_retrieved`, `counter`). So the M3 hook never talks to the server — it only
+  appends to files, which `_log_retrieval` already does. Max fail-safety.
+- Server env: `MNEME_PROJECT_ROOT` selects the watched project (default cwd); serves http://127.0.0.1:8765
+- `cytoscape.min.js` (3.30.4) vendored in `mneme/static/` — demo does not depend on wifi/CDN
+- pyproject.toml: added `mneme/**/*.py` to ruff + pyright `include` (config-only change, not core code)
+- pyproject.toml: `[tool.hatch.build.targets.wheel] include` now ships `mneme/` too (editable .pth already
+  put repo root on sys.path, so `uv run vibe` imports mneme; this makes built wheels correct as well)
+- API key resolution: `mneme.config.api_key()` = `MISTRAL_API_KEY` env → fallback parse of `$CWD/.env`
+  (python-dotenv, already a Vibe dep). Key also installed to `~/.vibe/.env` so Vibe itself finds it.
+  Repo `.env` normalized to `MISTRAL_API_KEY=...` (was `mistral-api-key = ...`, which nothing reads).
+- **Kill switch: `MNEME_DISABLED=1` no-ops recall + capture** (checked call-time in `mneme/hook.py`).
+  Set autouse in `tests/conftest.py` — vibe's e2e tests mock the Mistral API with respx + a scripted
+  fake and set `MISTRAL_API_KEY=mock`, so a live curator call would eat scripted replies
+  ("coroutine raised StopIteration" in compaction e2e tests — found the hard way).
+- Capture semantics: hook passes the FULL message list; `mneme/hook.py` keeps a per-session cursor and
+  only curates the slice since the previous turn (assistant work lands one turn later — by design).
+  Curator = `ministral-8b-latest`, JSON mode, Pydantic-validated, dedup ≥0.85 cosine, cluster-assign
+  ≥0.70 to nearest centroid, else unclustered. Auto-writes (no approval queue) — demo-first.
+
+## Key upstream facts (from exploration, v2.21.0)
+- Entry points: `uv run vibe` (`vibe/cli/entrypoint.py`), agent engine `vibe/core/agent_loop/_loop.py` (class `AgentLoop`)
+- Message flow: `act()` → `_conversation_loop()` → `_open_user_turn()` (user msg + injections) → middleware `run_before_turn` (incl. `AutoCompactMiddleware`) → `_perform_llm_turn()`
+- Compaction: `vibe/core/compaction/manager.py` `CompactionManager.compact()` — resets history to `[system, envelope]`. M9 stretch would hook here.
+- `LLMMessage` has `injected: bool` flag (`vibe/core/types.py:299`) — injected context, exactly what MNEME emits
+- `MessageList` at `vibe/core/types.py:585`
+- Tests: `uv run pytest`; strict pyright; ruff. AGENTS.md style rules apply to mneme/ too.
+
+## Data model
+- Node  = { id, type: Fact|Convention|Decision|Preference|Gotcha|Glossary, text, cluster_id, embedding[], enabled, created_at }
+- Edge  = { source, target, kind: depends-on|contradicts|refines|part-of }
+- Cluster = { id, name, enabled, manual }   # manual=true → protected from auto re-clustering
+
+## Demo runbook (verified 2026-07-18 ~14:40)
+
+1. Reset state: `cp mneme/store/memory.json .vibe/memory.json && rm -f .vibe/mneme_retrievals.jsonl`
+2. Terminal A: `MNEME_PROJECT_ROOT=$PWD uv run python -m mneme.server` → open http://127.0.0.1:8765
+3. Terminal B: `uv run vibe` (key auto-loads from `~/.vibe/.env`)
+4. **Beat 1** — ask "how must Python commands be run here?" → correct "uv" answer + graph pulse;
+   toggle "Python tooling & style" off in the browser → same question → model guesses wrong (we saw
+   it hallucinate "poetry run"). Toggle back on.
+5. **Beat 2** — quit vibe, relaunch, ask about the TUI event-loop gotcha → recalled, no re-explanation.
+6. **Capture live** — tell vibe a new convention, then ask ANY follow-up question (capture runs at the
+   NEXT turn open, in the background); node appears in the graph ~3s later, auto-assigned to the right
+   cluster. Caveat: in one-shot `vibe -p` runs the process can exit before the background capture
+   finishes — in the interactive TUI this never matters.
+7. **Beat 3** — teach 2-3 related facts on a new topic across turns → they self-form a named cluster;
+   double-click to rename it live.
+8. **Beat 4** — toggle a relevant cluster off, restart the browser tab → orange suggestion banner
+   offers it back, one click reactivates.
+9. Known-broken on this machine, NOT MNEME: `tests/tools/test_grep.py::test_preserves_accents_…`
+   fails on the clean baseline too (locale issue).
+
+## Task log (append as you work)
+- [x] Task 1: AGENTS.md memory section created (2026-07-18), CLAUDE.md symlinked
+- [x] Task 2: explored fork; hook = `_open_user_turn`; report sent, awaiting go-ahead for M3 core edit
+- [x] M0 scaffold mneme/ package (committed da26347)
+- [x] M1 graph + persistence — roundtrip + corrupt-file fallback verified (same commit)
+- [x] M2 retrieval — keyword fallback + neighbor expansion verified; embedding path verified with live key (see below)
+- [x] Session restore (2026-07-18 ~12:30): mneme/ working files were deleted on disk after commit
+      f433fd2 (interrupted session?) — restored via `git restore mneme/`, M0-M2 re-verified green
+- [x] M4 live graph UI — Starlette server + vendored Cytoscape + WS; verified end-to-end
+      (connect→graph, JSONL append→node_retrieved pulse + tokens counter, toggle/rename→persist+broadcast)
+- [x] M2 retrieval — embedding path verified live (2026-07-18 ~13:45, real mistral-embed calls)
+- [x] M3 agent hook (2026-07-18 ~13:45) — `# --- MNEME hook ---` block in `_open_user_turn`
+      (`contextlib.suppress` + lazy import; `spawn_capture` bg task + `recall_memory` with 10s cap,
+      injected `LLMMessage(role=user, injected=True)`). New: mneme/hook.py, mneme/curator.py.
+      Verified live: `vibe -p` in seeded tmp project → answer "Use uv for all Python commands",
+      retrieval JSONL written; curator captured 2 real nodes in smoke test; corrupt memory.json → no-op.
+- [x] M5 cluster toggle (Beat 1) — COMPLETE & verified live: same prompt with clusters disabled →
+      no retrieval, model hallucinates "poetry run"; enabled → correct "uv" answer
+- [x] M6 cross-session persistence (Beat 2) — verified 2026-07-18 ~13:55: two separate `vibe -p`
+      processes in repo root both recalled from disk with embedding-ranked hits (TUI gotcha ↔
+      arch cluster, force-push question ↔ git cluster). Seed enriched to 17 nodes / 4 manual
+      clusters / 7 edges, all pre-embedded via `uv run python -m mneme.backfill [path]`.
+      Canonical demo snapshot = `mneme/store/memory.json`; demo reset = `cp` it to `.vibe/memory.json`.
+- [x] M7 auto-clustering (Beat 3) — `mneme/cluster.py` `recluster()` runs inside the capture write
+      lock. Greedy: unassigned embedded nodes join the nearest non-manual cluster centroid at
+      sim ≥ 0.70, leftovers pair up into new clusters (min size 2, singletons stay unclustered),
+      ministral names them (fallback "Emergent cluster"). Manual clusters never touched — verified
+      with 3 docker notes self-forming a named cluster while all 17 seeds stayed put.
+- [x] M8 startup cluster suggestion (Beat 4) — zero extra vibe diff: on WS connect the server embeds
+      `git branch --show-current` + `git status --short` (2s timeout, silent fallback), ranks
+      DISABLED clusters by centroid sim (floor 0.30, top 3), pushes `{"type":"suggestion"}`;
+      UI shows an orange banner with one-click activate chips (never auto-activates).
+      Verified: disabled "MNEME project" cluster suggested at 0.828 on branch mneme.
+- [x] Final E2E (2026-07-18 ~14:40): taught "v-prefix GPG-signed tags" in a live continued session →
+      curator captured it, auto-assigned to Git & CI cluster, fresh process recalled it verbatim.
+      Full suite 7879 passed (1 pre-existing env-only failure). All 4 beats verified.
+- [ ] M9 compaction replacement (stretch) — NOT started; core demo is solid, only attempt if
+      explicitly requested before ~15:30

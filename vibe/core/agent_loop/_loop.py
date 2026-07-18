@@ -1314,6 +1314,20 @@ class AgentLoop(AgentLoopHooksMixin):  # noqa: PLR0904
         if is_first_user_turn:
             await self._confirm_first_turn_session_memory(user_msg)
 
+        # --- MNEME hook: persistent memory graph (recall + background capture) ---
+        with contextlib.suppress(Exception):
+            from mneme.hook import recall_memory, spawn_capture
+
+            spawn_capture(
+                self.session_id,
+                [(m.role.value, m.content or "") for m in self.messages],
+            )
+            if memory_ctx := await recall_memory(user_msg):
+                self.messages.append(
+                    LLMMessage(role=Role.user, content=memory_ctx, injected=True)
+                )
+        # --- end MNEME hook ---
+
         if auto_title is not None and self.session_logger.set_initial_auto_title(
             auto_title
         ):

@@ -140,7 +140,7 @@ build-backend = "hatchling.build"
 allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
-include = ["vibe/"]
+include = ["vibe/", "mneme/"]
 
 [project.scripts]
 vibe = "vibe.cli.entrypoint:main"
@@ -193,13 +193,13 @@ pythonVersion = "3.12"
 reportMissingTypeStubs = false
 reportPrivateImportUsage = false
 
-include = ["vibe/**/*.py", "tests/**/*.py"]
+include = ["vibe/**/*.py", "tests/**/*.py", "mneme/**/*.py"]
 exclude = ["pyinstaller/"]
 venvPath = "."
 venv = ".venv"
 
 [tool.ruff]
-include = ["vibe/**/*.py", "tests/**/*.py"]
+include = ["vibe/**/*.py", "tests/**/*.py", "mneme/**/*.py"]
 exclude = ["pyinstaller/"]
 line-length = 88
 target-version = "py312"

@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MNEME — memory graph</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #11151f;
+    --panel-2: #161b28;
+    --line: #232a3a;
+    --text: #dbe2f0;
+    --muted: #7d8aa5;
+    --orange: #FF7000;
+    --teal: #22c3a6;
+    --blue: #4e8ff7;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.45 "Inter", system-ui, sans-serif;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 20px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+  }
+  .logo {
+    font-weight: 800;
+    font-size: 18px;
+    letter-spacing: 4px;
+  }
+  .logo span { color: var(--orange); }
+  .conn {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #e0524d;
+    transition: background .3s;
+  }
+  .conn.ok { background: var(--teal); }
+  .spacer { flex: 1; }
+  .counter {
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 6px 14px;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .counter b {
+    font-size: 20px;
+    color: var(--orange);
+    font-variant-numeric: tabular-nums;
+    transition: transform .15s;
+  }
+  .counter b.bump { transform: scale(1.25); }
+  .counter small { color: var(--muted); }
+  main { flex: 1; display: flex; min-height: 0; }
+  aside {
+    width: 260px;
+    background: var(--panel);
+    border-right: 1px solid var(--line);
+    padding: 14px;
+    overflow-y: auto;
+  }
+  aside h2 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .cluster {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px;
+    border-radius: 10px;
+    margin-bottom: 6px;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    cursor: default;
+  }
+  .cluster .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .cluster .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cluster .name[contenteditable="true"] { outline: 1px solid var(--orange); border-radius: 4px; padding: 0 3px; }
+  .cluster .count { color: var(--muted); font-size: 12px; }
+  .cluster.off { opacity: .45; }
+  .switch {
+    width: 34px; height: 19px; border-radius: 10px;
+    background: #39415a;
+    position: relative;
+    cursor: pointer;
+    flex: none;
+    transition: background .2s;
+  }
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 15px; height: 15px;
+    border-radius: 50%;
+    background: #cfd6e6;
+    transition: left .2s;
+  }
+  .switch.on { background: var(--teal); }
+  .switch.on::after { left: 17px; }
+  #graph { flex: 1; min-width: 0; }
+  footer {
+    height: 96px;
+    background: var(--panel);
+    border-top: 1px solid var(--line);
+    padding: 8px 20px;
+    overflow-y: auto;
+    font-size: 12px;
+  }
+  footer .entry { color: var(--muted); padding: 2px 0; }
+  footer .entry b { color: var(--orange); font-weight: 600; }
+  footer .entry.fresh { color: var(--text); }
+  .hint { color: var(--muted); font-size: 11px; margin-top: 12px; line-height: 1.6; }
+  #suggest {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 20px;
+    background: rgba(255, 112, 0, .08);
+    border-bottom: 1px solid rgba(255, 112, 0, .35);
+    font-size: 13px;
+  }
+  #suggest .suggest-label { color: var(--muted); }
+  #suggest .chip {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--orange);
+    border-radius: 999px;
+    padding: 4px 12px;
+    font: inherit;
+    cursor: pointer;
+    transition: background .15s;
+  }
+  #suggest .chip:hover { background: rgba(255, 112, 0, .25); }
+  #suggest .dismiss {
+    margin-left: auto;
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-size: 16px;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">MNE<span>ME</span></div>
+  <div class="conn" id="conn" title="server connection"></div>
+  <div class="spacer"></div>
+  <div class="counter"><b id="saved">0</b><small>context tokens saved</small></div>
+</header>
+<div id="suggest"></div>
+<main>
+  <aside>
+    <h2>Clusters</h2>
+    <div id="clusters"></div>
+    <div class="hint">Toggle a cluster to change what the agent remembers.<br>Double-click a name to rename.</div>
+  </aside>
+  <div id="graph"></div>
+</main>
+<footer id="feed"><div class="entry">Waiting for retrievals…</div></footer>
+
+<script src="/static/cytoscape.min.js"></script>
+<script>
+const PALETTE = ["#4e8ff7", "#22c3a6", "#7a6cf0", "#3ab8e8", "#5ed28a", "#c58bf2", "#e8b93a", "#f76e9c"];
+const ORANGE = "#FF7000";
+let cy = null;
+let clusterColors = {};
+let currentGraph = { nodes: [], edges: [], clusters: [] };
+
+function colorFor(clusterId, idx) {
+  if (!clusterColors[clusterId]) clusterColors[clusterId] = PALETTE[idx % PALETTE.length];
+  return clusterColors[clusterId];
+}
+
+function initCy() {
+  cy = cytoscape({
+    container: document.getElementById("graph"),
+    wheelSensitivity: 0.2,
+    style: [
+      { selector: "node", style: {
+          "background-color": "data(color)",
+          "label": "data(label)",
+          "color": "#9aa7c0",
+          "font-size": "9px",
+          "text-valign": "bottom",
+          "text-margin-y": "6px",
+          "text-wrap": "ellipsis",
+          "text-max-width": "110px",
+          "width": 26, "height": 26,
+          "border-width": 2,
+          "border-color": "data(color)",
+          "transition-property": "background-color border-color width height",
+          "transition-duration": "0.25s",
+      }},
+      { selector: "node.dimmed", style: { "opacity": 0.22 } },
+      { selector: "node.hit", style: {
+          "background-color": ORANGE,
+          "border-color": "#ffb066",
+          "width": 42, "height": 42,
+          "color": "#ffd9b8",
+          "z-index": 99,
+      }},
+      { selector: "edge", style: {
+          "width": 1.5,
+          "line-color": "#2c3550",
+          "curve-style": "bezier",
+          "target-arrow-shape": "triangle",
+          "target-arrow-color": "#2c3550",
+          "arrow-scale": 0.7,
+      }},
+      { selector: "edge.hit", style: { "line-color": ORANGE, "target-arrow-color": ORANGE } },
+    ],
+  });
+}
+
+function renderGraph(g) {
+  currentGraph = g;
+  const disabled = new Set(g.clusters.filter(c => !c.enabled).map(c => c.id));
+  const els = [];
+  g.nodes.forEach(n => {
+    const idx = g.clusters.findIndex(c => c.id === n.cluster_id);
+    els.push({ group: "nodes", data: {
+      id: n.id,
+      label: n.text.length > 42 ? n.text.slice(0, 42) + "…" : n.text,
+      color: n.cluster_id ? colorFor(n.cluster_id, Math.max(idx, 0)) : "#8b93a8",
+      cluster: n.cluster_id || "",
+    }});
+  });
+  const ids = new Set(g.nodes.map(n => n.id));
+  g.edges.forEach(e => {
+    if (ids.has(e.source) && ids.has(e.target))
+      els.push({ group: "edges", data: { id: e.source + "->" + e.target, source: e.source, target: e.target } });
+  });
+  cy.elements().remove();
+  cy.add(els);
+  cy.nodes().forEach(node => {
+    if (disabled.has(node.data("cluster"))) node.addClass("dimmed");
+  });
+  cy.layout({ name: "cose", animate: true, animationDuration: 600, padding: 40 }).run();
+  renderClusters(g);
+}
+
+function renderClusters(g) {
+  const counts = {};
+  g.nodes.forEach(n => { if (n.cluster_id) counts[n.cluster_id] = (counts[n.cluster_id] || 0) + 1; });
+  const box = document.getElementById("clusters");
+  box.innerHTML = "";
+  g.clusters.forEach((c, idx) => {
+    const row = document.createElement("div");
+    row.className = "cluster" + (c.enabled ? "" : " off");
+    const dot = document.createElement("div");
+    dot.className = "dot";
+    dot.style.background = colorFor(c.id, idx);
+    const name = document.createElement("div");
+    name.className = "name";
+    name.textContent = c.name;
+    name.title = "Double-click to rename";
+    name.addEventListener("dblclick", () => startRename(name, c.id));
+    const count = document.createElement("div");
+    count.className = "count";
+    count.textContent = counts[c.id] || 0;
+    const sw = document.createElement("div");
+    sw.className = "switch" + (c.enabled ? " on" : "");
+    sw.addEventListener("click", () => {
+      fetch(`/api/clusters/${c.id}/toggle`, { method: "POST" }).catch(() => {});
+    });
+    row.append(dot, name, count, sw);
+    box.appendChild(row);
+  });
+}
+
+function startRename(nameEl, clusterId) {
+  nameEl.contentEditable = "true";
+  nameEl.focus();
+  document.getSelection().selectAllChildren(nameEl);
+  const done = (commit) => {
+    nameEl.contentEditable = "false";
+    const value = nameEl.textContent.trim();
+    if (commit && value) {
+      fetch(`/api/clusters/${clusterId}/rename`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: value }),
+      }).catch(() => {});
+    }
+  };
+  nameEl.addEventListener("blur", () => done(true), { once: true });
+  nameEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); nameEl.blur(); }
+    if (e.key === "Escape") { nameEl.textContent = ""; nameEl.blur(); }
+  });
+}
+
+function pulse(nodeIds) {
+  const nodes = cy.collection(nodeIds.map(id => cy.getElementById(id)).filter(n => n.length));
+  nodes.addClass("hit");
+  nodes.connectedEdges().addClass("hit");
+  setTimeout(() => { nodes.removeClass("hit"); cy.edges().removeClass("hit"); }, 2600);
+}
+
+function setSaved(total) {
+  const el = document.getElementById("saved");
+  el.textContent = total.toLocaleString();
+  el.classList.add("bump");
+  setTimeout(() => el.classList.remove("bump"), 200);
+}
+
+function addFeedEntry(task, nodeIds) {
+  const feed = document.getElementById("feed");
+  const entry = document.createElement("div");
+  entry.className = "entry fresh";
+  entry.innerHTML = `<b>${nodeIds.length} memories</b> → "${task.replace(/</g, "&lt;").slice(0, 120)}"`;
+  feed.prepend(entry);
+  setTimeout(() => entry.classList.remove("fresh"), 3000);
+  while (feed.children.length > 30) feed.removeChild(feed.lastChild);
+}
+
+function renderSuggestion(clusters) {
+  const bar = document.getElementById("suggest");
+  bar.innerHTML = "";
+  if (!clusters.length) { bar.style.display = "none"; return; }
+  const label = document.createElement("span");
+  label.className = "suggest-label";
+  label.textContent = "Relevant for your current work — click to activate:";
+  bar.appendChild(label);
+  clusters.forEach(c => {
+    const chip = document.createElement("button");
+    chip.className = "chip";
+    chip.textContent = `⚡ ${c.name}`;
+    chip.title = `similarity ${c.score}`;
+    chip.addEventListener("click", () => {
+      fetch(`/api/clusters/${c.id}/toggle`, { method: "POST" }).catch(() => {});
+      chip.remove();
+      if (!bar.querySelector(".chip")) renderSuggestion([]);
+    });
+    bar.appendChild(chip);
+  });
+  const dismiss = document.createElement("button");
+  dismiss.className = "dismiss";
+  dismiss.textContent = "✕";
+  dismiss.title = "Dismiss";
+  dismiss.addEventListener("click", () => renderSuggestion([]));
+  bar.appendChild(dismiss);
+  bar.style.display = "flex";
+}
+
+function connect() {
+  const ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => document.getElementById("conn").classList.add("ok");
+  ws.onclose = () => {
+    document.getElementById("conn").classList.remove("ok");
+    setTimeout(connect, 2000);
+  };
+  ws.onmessage = (event) => {
+    let msg;
+    try { msg = JSON.parse(event.data); } catch { return; }
+    if (msg.type === "graph") renderGraph(msg.graph);
+    if (msg.type === "suggestion") renderSuggestion(msg.clusters);
+    if (msg.type === "counter") setSaved(msg.tokens_saved_total);
+    if (msg.type === "node_retrieved") {
+      pulse(msg.node_ids);
+      setSaved(msg.tokens_saved_total);
+      addFeedEntry(msg.task, msg.node_ids);
+    }
+  };
+}
+
+initCy();
+connect();
+</script>
+</body>
+</html>
