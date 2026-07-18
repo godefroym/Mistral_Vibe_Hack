@@ -7,9 +7,12 @@ from typing import Any, LiteralString, cast
 from neo4j import GraphDatabase, ManagedTransaction
 
 from vibe.core.config import Neo4jMemoryConfig
+from vibe.core.logger import logger
 from vibe.core.memory.models import (
     KnowledgeEdge,
+    KnowledgeEvidence,
     KnowledgeGraph,
+    KnowledgeNode,
     KnowledgeNodeType,
     KnowledgeRelation,
     Neo4jSyncResult,
@@ -31,6 +34,7 @@ _RELATION_TYPES = {
     KnowledgeRelation.USED_TOOL: "USED_TOOL",
     KnowledgeRelation.FAILED_WITH: "FAILED_WITH",
 }
+_RELATION_BY_TYPE = {value: relation for relation, value in _RELATION_TYPES.items()}
 
 
 class Neo4jKnowledgeGraphStore:
@@ -57,6 +61,78 @@ class Neo4jKnowledgeGraphStore:
             database=self.config.database,
             dataset=dataset,
         )
+
+    def load(self, *, dataset: str = "sessions") -> KnowledgeGraph | None:
+        try:
+            auth = self._auth()
+            with GraphDatabase.driver(self.config.uri, auth=auth) as driver:
+                driver.verify_connectivity()
+                with driver.session(database=self.config.database) as session:
+                    nodes = session.execute_read(self._read_nodes, dataset)
+                    edges = session.execute_read(self._read_edges, dataset)
+                    evidence = session.execute_read(self._read_evidence, dataset)
+        except Exception as error:
+            logger.warning("Neo4j load failed dataset=%s error=%s", dataset, error)
+            return None
+        by_edge: dict[tuple[str, str, str, str], list[KnowledgeEvidence]] = {}
+        for row in evidence:
+            key = (row["source_id"], row["relation"], row["target_id"], row["scope"])
+            by_edge.setdefault(key, []).append(
+                KnowledgeEvidence(
+                    session_id=row["session_id"],
+                    message_id=row.get("message_id"),
+                    excerpt=row["excerpt"],
+                    observed_at=row.get("observed_at"),
+                )
+            )
+        graph = KnowledgeGraph()
+        for row in nodes:
+            node = _node_from_row(row)
+            if node is not None:
+                graph.add_node(node)
+        for row in edges:
+            edge = _edge_from_row(row, by_edge)
+            if edge is not None:
+                graph.edges.append(edge)
+        return graph
+
+    @staticmethod
+    def _read_nodes(tx: ManagedTransaction, dataset: str) -> list[dict[str, Any]]:
+        result = tx.run(
+            "MATCH (node:VibeMemory {dataset: $dataset}) "
+            "WHERE NOT node:Evidence "
+            "RETURN node.memory_id AS memory_id, node.node_type AS node_type, "
+            "node.display_label AS display_label, node.category AS category",
+            dataset=dataset,
+        )
+        return [record.data() for record in result]
+
+    @staticmethod
+    def _read_edges(tx: ManagedTransaction, dataset: str) -> list[dict[str, Any]]:
+        result = tx.run(
+            "MATCH (source:VibeMemory {dataset: $dataset})-[relation]->"
+            "(target:VibeMemory {dataset: $dataset}) "
+            "WHERE NOT source:Evidence AND NOT target:Evidence "
+            "AND type(relation) <> 'HAS_EVIDENCE' AND type(relation) <> 'SUPPORTS' "
+            "RETURN source.memory_id AS source_id, type(relation) AS relation_type, "
+            "target.memory_id AS target_id, relation.scope AS scope, "
+            "relation.confidence AS confidence, relation.occurrences AS occurrences",
+            dataset=dataset,
+        )
+        return [record.data() for record in result]
+
+    @staticmethod
+    def _read_evidence(tx: ManagedTransaction, dataset: str) -> list[dict[str, Any]]:
+        result = tx.run(
+            "MATCH (evidence:Evidence {dataset: $dataset})-[supports:SUPPORTS]->(target) "
+            "MATCH (source)-[:HAS_EVIDENCE {target_id: target.memory_id}]->(evidence) "
+            "RETURN source.memory_id AS source_id, supports.relation AS relation, "
+            "target.memory_id AS target_id, supports.scope AS scope, "
+            "evidence.session_id AS session_id, evidence.message_id AS message_id, "
+            "evidence.excerpt AS excerpt, evidence.observed_at AS observed_at",
+            dataset=dataset,
+        )
+        return [record.data() for record in result]
 
     def _auth(self) -> tuple[str, str] | None:
         if not self.config.password_env_var:
@@ -151,6 +227,53 @@ class Neo4jKnowledgeGraphStore:
             "{relation: item.relation, scope: item.scope}]->(target)",
             evidence=evidence_rows,
         ).consume()
+
+
+def _node_from_row(row: dict[str, Any]) -> KnowledgeNode | None:
+    raw_type = row.get("node_type")
+    memory_id = row.get("memory_id")
+    if not isinstance(raw_type, str) or not isinstance(memory_id, str):
+        return None
+    try:
+        node_type = KnowledgeNodeType(raw_type)
+    except ValueError:
+        return None
+    category = row.get("category")
+    return KnowledgeNode(
+        id=memory_id,
+        type=node_type,
+        label=str(row.get("display_label") or memory_id),
+        category=category if isinstance(category, str) else None,
+    )
+
+
+def _edge_from_row(
+    row: dict[str, Any],
+    evidence_by_edge: dict[tuple[str, str, str, str], list[KnowledgeEvidence]],
+) -> KnowledgeEdge | None:
+    relation_type = row.get("relation_type")
+    source_id = row.get("source_id")
+    target_id = row.get("target_id")
+    scope = row.get("scope")
+    if not all(
+        isinstance(v, str) for v in (relation_type, source_id, target_id, scope)
+    ):
+        return None
+    relation = _RELATION_BY_TYPE.get(cast(str, relation_type))
+    if relation is None:
+        return None
+    key = (cast(str, source_id), relation.value, cast(str, target_id), cast(str, scope))
+    confidence = row.get("confidence")
+    occurrences = row.get("occurrences")
+    return KnowledgeEdge(
+        source_id=cast(str, source_id),
+        relation=relation,
+        target_id=cast(str, target_id),
+        scope=cast(str, scope),
+        confidence=float(confidence) if isinstance(confidence, (int, float)) else 0.5,
+        occurrences=int(occurrences) if isinstance(occurrences, (int, float)) else 1,
+        evidence=evidence_by_edge.get(key, []),
+    )
 
 
 def _edge_row(edge: KnowledgeEdge, generated_at: str, dataset: str) -> dict[str, Any]:
