@@ -39,6 +39,7 @@ agents, prompts, logs, and session data live here.
   logs/
     vibe.log           # Main log file
     session/           # Session log files
+      knowledge_graph.json # Derived local session-memory graph when used
   plans/               # Session plans
 
 ~/.agents/
@@ -138,6 +139,7 @@ enable_system_trust_store = false  # Use OS trust store for outbound HTTPS
 api_timeout = 720.0               # API request timeout in seconds
 api_retry_max_elapsed_time = 300.0  # Retry budget for retryable API failures in seconds
 auto_compact_threshold = 200000   # Token count before auto-compaction
+experimental_session_memory = false # Derive session knowledge and confirm it on the first turn
 
 # Git commit behavior
 include_commit_signature = true   # Add "Co-Authored-By" to commits
@@ -618,6 +620,10 @@ Custom agents are TOML files in `~/.vibe/agents/NAME.toml`.
 - `/debug` - Toggle debug console
 - `/compact` - Compact conversation history by summarizing
 - `/status` - Display agent statistics
+- `/memory` - Rebuild and inspect the local knowledge graph derived from saved
+  sessions for the current project
+- `/memory-graph` - Generate and open an interactive browser visualization of
+  the local session-memory graph
 - `/voice` - Configure voice settings
 - `/mcp` - Display MCP servers and connector status; pass a server or connector
   name to list its tools or open its auth panel when authentication is required

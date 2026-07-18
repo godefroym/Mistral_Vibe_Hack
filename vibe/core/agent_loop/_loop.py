@@ -54,6 +54,11 @@ from vibe.core.llm.format import (
     ResolvedToolCall,
 )
 from vibe.core.llm.types import BackendLike
+from vibe.core.logger import logger
+from vibe.core.memory import (
+    IGNORE_MEMORY_SUGGESTIONS_LABEL,
+    load_first_turn_memory_suggestions,
+)
 from vibe.core.middleware import (
     CHAT_AGENT_EXIT,
     CHAT_AGENT_REMINDER,
@@ -107,6 +112,12 @@ from vibe.core.tools.base import (
     ToolError,
     ToolPermission,
     ToolPermissionError,
+)
+from vibe.core.tools.builtins.ask_user_question import (
+    AskUserQuestionArgs,
+    AskUserQuestionResult,
+    Choice,
+    Question,
 )
 from vibe.core.tools.builtins.read_file import ReadFileArgs
 from vibe.core.tools.builtins.skill import (
@@ -1274,6 +1285,10 @@ class AgentLoop(AgentLoopHooksMixin):  # noqa: PLR0904
         images: list[ImageAttachment] | None = None,
         user_display_content: UserDisplayContentMetadata | None = None,
     ) -> AsyncGenerator[BaseEvent]:
+        is_first_user_turn = not any(
+            message.role == Role.user and not message.injected
+            for message in self.messages
+        )
         user_message = LLMMessage(
             role=Role.user,
             content=user_msg,
@@ -1296,6 +1311,9 @@ class AgentLoop(AgentLoopHooksMixin):  # noqa: PLR0904
         async for event in self._inject_mentioned_files(user_msg):
             yield event
 
+        if is_first_user_turn:
+            await self._confirm_first_turn_session_memory(user_msg)
+
         if auto_title is not None and self.session_logger.set_initial_auto_title(
             auto_title
         ):
@@ -1303,6 +1321,93 @@ class AgentLoop(AgentLoopHooksMixin):  # noqa: PLR0904
 
         if self._hooks_manager:
             self._hooks_manager.reset_retry_count()
+
+    async def _confirm_first_turn_session_memory(self, user_msg: str) -> None:
+        if (
+            not self.config.experimental_session_memory
+            or not self.session_logger.enabled
+            or self.user_input_callback is None
+            or not any(
+                tool.name == "ask_user_question"
+                for tool in self.tool_manager.available_tool_specs()
+            )
+        ):
+            return
+        try:
+            suggestions = await asyncio.to_thread(
+                load_first_turn_memory_suggestions,
+                self.config.session_logging,
+                prompt=user_msg,
+                current_project=Path.cwd(),
+                exclude_session_id=self.session_id,
+            )
+        except Exception as error:
+            logger.warning("Failed to build first-turn session memory error=%s", error)
+            return
+        if not suggestions:
+            return
+
+        result = await self.user_input_callback(
+            AskUserQuestionArgs(
+                questions=[
+                    Question(
+                        question=(
+                            "Which preferences from past sessions should apply to "
+                            "this project? Unchecked suggestions will be ignored."
+                        ),
+                        header="Memory",
+                        options=[
+                            *[
+                                Choice(
+                                    label=suggestion.label,
+                                    description=suggestion.description,
+                                )
+                                for suggestion in suggestions
+                            ],
+                            Choice(
+                                label=IGNORE_MEMORY_SUGGESTIONS_LABEL,
+                                description="Ignore every suggestion for this project",
+                            ),
+                        ],
+                        multi_select=True,
+                    )
+                ],
+                footer_note="You can use Other to add a project-specific correction.",
+            )
+        )
+        if not isinstance(result, AskUserQuestionResult) or result.cancelled:
+            return
+        answer = next(iter(result.answers), None)
+        if answer is None:
+            return
+
+        selected = [
+            suggestion.label
+            for suggestion in suggestions
+            if suggestion.label in answer.answer
+        ]
+        rejected = [
+            suggestion.label
+            for suggestion in suggestions
+            if suggestion.label not in selected
+        ]
+        decision = json.dumps(
+            {"selected": selected, "rejected": rejected, "answer": answer.answer},
+            ensure_ascii=False,
+        )
+        self.messages.append(
+            LLMMessage(
+                role=Role.user,
+                content=(
+                    "<confirmed_session_memory>\n"
+                    f"{decision}\n"
+                    "Use selected preferences and the custom answer as project "
+                    "requirements. Ignore rejected preferences.\n"
+                    "</confirmed_session_memory>"
+                ),
+                injected=True,
+            )
+        )
 
     async def _conversation_loop(
         self,

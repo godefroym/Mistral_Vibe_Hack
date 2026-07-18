@@ -307,6 +307,13 @@ class VibeConfig(BaseSettings):
         default=False,
         description="Experimental: summarize the current session context when teleporting to Vibe Code.",
     )
+    experimental_session_memory: bool = Field(
+        default=False,
+        description=(
+            "Experimental: derive a local knowledge graph from saved sessions and "
+            "confirm relevant preferences on the first turn."
+        ),
+    )
     experimental_bash_tool: bool = Field(
         default=False,
         description=(

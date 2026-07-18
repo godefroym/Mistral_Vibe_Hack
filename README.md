@@ -747,6 +747,25 @@ vibe --resume abc123
 
 Session logging must be enabled in your configuration for these features to work.
 
+#### Experimental Session Memory
+
+Vibe can derive a local knowledge graph from saved sessions, including explicit
+preferences, technologies, tools used, and tool failures. Enable it in
+`config.toml`:
+
+```toml
+experimental_session_memory = true
+```
+
+On the first prompt of a new session, Vibe selects up to three relevant
+preferences and asks for confirmation with a multi-select checklist before
+acting. Unchecked suggestions are ignored, and the free-text option can be used
+to provide a project-specific correction. Use `/memory` to inspect the graph for
+the current project, or `/memory-graph` to generate and open an interactive
+browser visualization. The graph is stored locally as `knowledge_graph.json`
+under `session_logging.save_dir`; its visualization is written beside it as
+`knowledge_graph.html`. Both are rebuilt from at most the 50 latest sessions.
+
 #### Working Directory Control
 
 Use the `--workdir` option to specify a working directory:

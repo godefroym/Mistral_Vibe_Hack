@@ -288,6 +288,13 @@ class VibeConfigSchema(ConfigSchema):
     )
     console_base_url: Annotated[str, WithReplaceMerge()] = DEFAULT_CONSOLE_BASE_URL
     experimental_teleport_context_summary: Annotated[bool, WithReplaceMerge()] = False
+    experimental_session_memory: Annotated[bool, WithReplaceMerge()] = Field(
+        default=False,
+        description=(
+            "Experimental: derive a local knowledge graph from saved sessions and "
+            "confirm relevant preferences on the first turn."
+        ),
+    )
     experimental_bash_tool: Annotated[bool, WithReplaceMerge()] = Field(
         default=False,
         description=(

@@ -117,6 +117,22 @@ class TestCommandRegistry:
         assert cmd.handler == "_show_session_picker"
         assert cmd.description == "Browse, resume, or delete saved sessions"
 
+    def test_memory_command_registration(self) -> None:
+        registry = CommandRegistry()
+        result = registry.parse_command("/memory")
+        assert result is not None
+        _, cmd, cmd_args = result
+        assert cmd.handler == "_show_memory"
+        assert cmd_args == ""
+
+    def test_memory_graph_command_registration(self) -> None:
+        registry = CommandRegistry()
+        result = registry.parse_command("/memory-graph")
+        assert result is not None
+        _, cmd, cmd_args = result
+        assert cmd.handler == "_show_memory_graph"
+        assert cmd_args == ""
+
     def test_rename_command_registration(self) -> None:
         registry = CommandRegistry()
         assert registry.get_command_name("/rename") == "rename"
