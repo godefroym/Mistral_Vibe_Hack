@@ -127,6 +127,35 @@
   footer .entry b { color: var(--orange); font-weight: 600; }
   footer .entry.fresh { color: var(--text); }
   .hint { color: var(--muted); font-size: 11px; margin-top: 12px; line-height: 1.6; }
+  #suggest {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 20px;
+    background: rgba(255, 112, 0, .08);
+    border-bottom: 1px solid rgba(255, 112, 0, .35);
+    font-size: 13px;
+  }
+  #suggest .suggest-label { color: var(--muted); }
+  #suggest .chip {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--orange);
+    border-radius: 999px;
+    padding: 4px 12px;
+    font: inherit;
+    cursor: pointer;
+    transition: background .15s;
+  }
+  #suggest .chip:hover { background: rgba(255, 112, 0, .25); }
+  #suggest .dismiss {
+    margin-left: auto;
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-size: 16px;
+    cursor: pointer;
+  }
 </style>
 </head>
 <body>
@@ -136,6 +165,7 @@
   <div class="spacer"></div>
   <div class="counter"><b id="saved">0</b><small>context tokens saved</small></div>
 </header>
+<div id="suggest"></div>
 <main>
   <aside>
     <h2>Clusters</h2>
@@ -302,6 +332,35 @@ function addFeedEntry(task, nodeIds) {
   while (feed.children.length > 30) feed.removeChild(feed.lastChild);
 }
 
+function renderSuggestion(clusters) {
+  const bar = document.getElementById("suggest");
+  bar.innerHTML = "";
+  if (!clusters.length) { bar.style.display = "none"; return; }
+  const label = document.createElement("span");
+  label.className = "suggest-label";
+  label.textContent = "Relevant for your current work — click to activate:";
+  bar.appendChild(label);
+  clusters.forEach(c => {
+    const chip = document.createElement("button");
+    chip.className = "chip";
+    chip.textContent = `⚡ ${c.name}`;
+    chip.title = `similarity ${c.score}`;
+    chip.addEventListener("click", () => {
+      fetch(`/api/clusters/${c.id}/toggle`, { method: "POST" }).catch(() => {});
+      chip.remove();
+      if (!bar.querySelector(".chip")) renderSuggestion([]);
+    });
+    bar.appendChild(chip);
+  });
+  const dismiss = document.createElement("button");
+  dismiss.className = "dismiss";
+  dismiss.textContent = "✕";
+  dismiss.title = "Dismiss";
+  dismiss.addEventListener("click", () => renderSuggestion([]));
+  bar.appendChild(dismiss);
+  bar.style.display = "flex";
+}
+
 function connect() {
   const ws = new WebSocket(`ws://${location.host}/ws`);
   ws.onopen = () => document.getElementById("conn").classList.add("ok");
@@ -313,6 +372,7 @@ function connect() {
     let msg;
     try { msg = JSON.parse(event.data); } catch { return; }
     if (msg.type === "graph") renderGraph(msg.graph);
+    if (msg.type === "suggestion") renderSuggestion(msg.clusters);
     if (msg.type === "counter") setSaved(msg.tokens_saved_total);
     if (msg.type === "node_retrieved") {
       pulse(msg.node_ids);

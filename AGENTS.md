@@ -246,5 +246,9 @@ Replaces lossy prose "compaction" with a graph of typed, clustered, toggleable m
       sim ≥ 0.70, leftovers pair up into new clusters (min size 2, singletons stay unclustered),
       ministral names them (fallback "Emergent cluster"). Manual clusters never touched — verified
       with 3 docker notes self-forming a named cluster while all 17 seeds stayed put.
-- [ ] M8 startup cluster suggestion (Beat 4, should-have)
+- [x] M8 startup cluster suggestion (Beat 4) — zero extra vibe diff: on WS connect the server embeds
+      `git branch --show-current` + `git status --short` (2s timeout, silent fallback), ranks
+      DISABLED clusters by centroid sim (floor 0.30, top 3), pushes `{"type":"suggestion"}`;
+      UI shows an orange banner with one-click activate chips (never auto-activates).
+      Verified: disabled "MNEME project" cluster suggested at 0.828 on branch mneme.
 - [ ] M9 compaction replacement (stretch, only if M0–M6 solid before 15:00)

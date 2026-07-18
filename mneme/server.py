@@ -6,6 +6,7 @@ import contextlib
 import json
 import os
 from pathlib import Path
+import subprocess
 from typing import Any
 
 from starlette.applications import Starlette
@@ -15,7 +16,15 @@ from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 import uvicorn
 
-from mneme.config import SERVER_HOST, SERVER_PORT, memory_path, retrieval_log_path
+from mneme.config import (
+    SERVER_HOST,
+    SERVER_PORT,
+    SUGGEST_MAX,
+    SUGGEST_MIN_SIM,
+    memory_path,
+    retrieval_log_path,
+)
+from mneme.embeddings import cosine_similarity, embed_text
 from mneme.graph import MemoryGraph
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -133,6 +142,52 @@ class MnemeState:
             })
 
 
+def _context_signal(root: Path) -> str | None:
+    def run_git(*args: str) -> str:
+        result = subprocess.run(
+            ["git", *args], cwd=root, capture_output=True, text=True, timeout=2
+        )
+        return result.stdout.strip()
+
+    try:
+        branch = run_git("branch", "--show-current")
+        status = run_git("status", "--short")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    signal = f"working on git branch: {branch}\nchanged files:\n{status}".strip()
+    return signal if branch or status else None
+
+
+def _suggest_clusters(state: MnemeState) -> list[dict[str, Any]]:
+    signal = _context_signal(state.root)
+    if not signal:
+        return []
+    vector = embed_text(signal)
+    if vector is None:
+        return []
+    graph = state.load_graph()
+    scored: list[tuple[float, str, str]] = []
+    for cluster in graph.clusters:
+        if cluster.enabled:
+            continue
+        members = [
+            n.embedding
+            for n in graph.nodes
+            if n.cluster_id == cluster.id and n.embedding
+        ]
+        if not members:
+            continue
+        centroid = [sum(dim) / len(members) for dim in zip(*members, strict=True)]
+        similarity = cosine_similarity(vector, centroid)
+        if similarity >= SUGGEST_MIN_SIM:
+            scored.append((similarity, cluster.id, cluster.name))
+    scored.sort(reverse=True)
+    return [
+        {"id": cid, "name": name, "score": round(sim, 3)}
+        for sim, cid, name in scored[:SUGGEST_MAX]
+    ]
+
+
 def _state(request: Request | WebSocket) -> MnemeState:
     state = request.app.state.mneme
     assert isinstance(state, MnemeState)
@@ -195,6 +250,8 @@ async def ws_endpoint(websocket: WebSocket) -> None:
             "type": "counter",
             "tokens_saved_total": state.tokens_saved_total,
         })
+        if suggestions := await asyncio.to_thread(_suggest_clusters, state):
+            await websocket.send_json({"type": "suggestion", "clusters": suggestions})
         while True:
             await websocket.receive_text()
     except (WebSocketDisconnect, RuntimeError):
