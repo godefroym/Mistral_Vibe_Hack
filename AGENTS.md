@@ -152,3 +152,61 @@ In Cursor / Pyright, the "Add import" quick fix is missing — use the workspace
 - Suggest to add new rules to AGENTS.md based on user input or PR comments, when a change request could be generalized as a rule.
 - Suggest updates to the README.md file according to feature changes or additions
 - Keep the builtin Vibe Skill (`vibe/core/skills/builtins/vibe.py`) up-to-date. It documents the CLI's features, such as args, flags, config options and persistence, commands, built-in agents, file discovery logic.
+
+---
+
+# MNEME build (hackathon fork — session memory for the build agent)
+
+> This section is the working memory for the MNEME hackathon build. Everything above
+> is upstream Vibe's contributor guide — keep following it (uv, ruff, pyright, style).
+
+## What we're building
+MNEME: a persistent, structured memory graph for Mistral Vibe, integrated into this fork.
+Replaces lossy prose "compaction" with a graph of typed, clustered, toggleable memory nodes.
+
+## Golden rules
+- Demo-first. Each milestone runs end-to-end before the next. Commit after each.
+- No DB, no over-engineering. JSON on disk. Fail-safe on every external call.
+- MNEME lives in `mneme/` (isolated, repo root — NOT under `vibe/`). Exactly ONE call site inside Vibe's code.
+- All external calls: 20s timeout, 1 retry, graceful fallback. Never crash/freeze the demo.
+
+## Architecture decisions (update as they're made)
+- **Integration hook location: `AgentLoop._open_user_turn` in `vibe/core/agent_loop/_loop.py` (~line 1284)**.
+  It appends the user message then already injects context via `_inject_invoked_skill` /
+  `_inject_mentioned_files` — MNEME follows that exact idiom. One `# --- MNEME hook ---` block does BOTH:
+  (a) capture durable learnings from the messages accumulated since the previous user turn (write),
+  (b) `memory_search(user_msg)` → append `LLMMessage(role=user, injected=True)` with retrieved memory (read).
+  Rationale: single touchpoint, runs once per user turn, sees full history, native injection pattern.
+- Memory file path: `.vibe/memory.json` (per project, repo root of the *target* project, via Path.cwd())
+- Embeddings: Mistral `mistral-embed`, key from `MISTRAL_API_KEY` env (Vibe's own default:
+  `DEFAULT_MISTRAL_API_ENV_KEY` in `vibe/core/config/_defaults.py`)
+- Models: `ministral-8b-latest` for the curator, `mistral-large-latest` for conflict arbitration
+- Retrieval logs: `.vibe/mneme_retrievals.jsonl` (one line per retrieval — pitch material)
+- mneme/ is plain-Python importable from vibe (same venv); FastAPI server started separately (`uv run python -m mneme.server`)
+
+## Key upstream facts (from exploration, v2.21.0)
+- Entry points: `uv run vibe` (`vibe/cli/entrypoint.py`), agent engine `vibe/core/agent_loop/_loop.py` (class `AgentLoop`)
+- Message flow: `act()` → `_conversation_loop()` → `_open_user_turn()` (user msg + injections) → middleware `run_before_turn` (incl. `AutoCompactMiddleware`) → `_perform_llm_turn()`
+- Compaction: `vibe/core/compaction/manager.py` `CompactionManager.compact()` — resets history to `[system, envelope]`. M9 stretch would hook here.
+- `LLMMessage` has `injected: bool` flag (`vibe/core/types.py:299`) — injected context, exactly what MNEME emits
+- `MessageList` at `vibe/core/types.py:585`
+- Tests: `uv run pytest`; strict pyright; ruff. AGENTS.md style rules apply to mneme/ too.
+
+## Data model
+- Node  = { id, type: Fact|Convention|Decision|Preference|Gotcha|Glossary, text, cluster_id, embedding[], enabled, created_at }
+- Edge  = { source, target, kind: depends-on|contradicts|refines|part-of }
+- Cluster = { id, name, enabled, manual }   # manual=true → protected from auto re-clustering
+
+## Task log (append as you work)
+- [x] Task 1: AGENTS.md memory section created (2026-07-18), CLAUDE.md symlinked
+- [x] Task 2: explored fork; hook = `_open_user_turn`; report sent, awaiting go-ahead for M3 core edit
+- [ ] M0 scaffold mneme/ package
+- [ ] M1 graph + persistence (.vibe/memory.json)
+- [ ] M2 retrieval (embed + cosine + neighbors, keyword fallback)
+- [ ] M3 the ONE hook in _open_user_turn (NEEDS USER GO-AHEAD)
+- [ ] M4 live graph UI (Cytoscape + WebSocket, dark theme, #FF7000)
+- [ ] M5 cluster toggle (Beat 1)
+- [ ] M6 cross-session persistence (Beat 2) + pre-seeded memory.json
+- [ ] M7 auto-clustering (Beat 3, should-have)
+- [ ] M8 startup cluster suggestion (Beat 4, should-have)
+- [ ] M9 compaction replacement (stretch, only if M0–M6 solid before 15:00)
