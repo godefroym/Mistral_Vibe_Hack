@@ -156,6 +156,18 @@ active_transcribe_model = "voxtral-realtime"
 active_tts_model = "voxtral-tts"
 ```
 
+Optional Neo4j session-memory backend:
+
+```toml
+[session_memory_neo4j]
+enabled = false
+uri = "bolt://localhost:7687"
+username = "neo4j"
+password_env_var = "NEO4J_PASSWORD" # Set to "" only for a local no-auth server
+database = "neo4j"
+browser_url = "http://localhost:7474"
+```
+
 ### Providers
 
 ```toml
@@ -624,6 +636,7 @@ Custom agents are TOML files in `~/.vibe/agents/NAME.toml`.
   sessions for the current project
 - `/memory-graph` - Generate and open an interactive browser visualization of
   the local session-memory graph
+- `/memory-neo4j` - Synchronize session memory to Neo4j and open Neo4j Browser
 - `/voice` - Configure voice settings
 - `/mcp` - Display MCP servers and connector status; pass a server or connector
   name to list its tools or open its auth panel when authentication is required

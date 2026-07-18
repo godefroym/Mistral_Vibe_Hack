@@ -127,6 +127,16 @@ class MemorySuggestion(BaseModel):
     evidence_count: int = Field(ge=1)
 
 
+class Neo4jSyncResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    node_count: int = Field(ge=0)
+    edge_count: int = Field(ge=0)
+    evidence_count: int = Field(ge=0)
+    database: str
+    dataset: str
+
+
 class ConfirmedMemoryDecision(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

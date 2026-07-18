@@ -39,6 +39,7 @@ from vibe.core.config.models import (
     MCPServer,
     MissingAPIKeyError,
     ModelConfig,
+    Neo4jMemoryConfig,
     OtelRedactionMode,
     ProjectContextConfig,
     ProviderConfig,
@@ -349,6 +350,7 @@ class VibeConfig(BaseSettings):
     project_context: ProjectContextConfig = Field(default_factory=ProjectContextConfig)
     experiments: ExperimentsConfig = Field(default_factory=ExperimentsConfig)
     session_logging: SessionLoggingConfig = Field(default_factory=SessionLoggingConfig)
+    session_memory_neo4j: Neo4jMemoryConfig = Field(default_factory=Neo4jMemoryConfig)
     tools: dict[str, dict[str, Any]] = Field(default_factory=dict)
     tool_paths: list[Path] = Field(
         default_factory=list,

@@ -3021,6 +3021,7 @@ class VibeApp(App):  # noqa: PLR0904
             summary = await asyncio.to_thread(
                 render_project_memory,
                 self.config.session_logging,
+                neo4j_config=self.config.session_memory_neo4j,
                 current_project=Path.cwd(),
                 exclude_session_id=self.agent_loop.session_id,
             )
@@ -3039,6 +3040,7 @@ class VibeApp(App):  # noqa: PLR0904
             graph_path = await asyncio.to_thread(
                 write_project_memory_graph,
                 self.config.session_logging,
+                neo4j_config=self.config.session_memory_neo4j,
                 current_project=Path.cwd(),
                 exclude_session_id=self.agent_loop.session_id,
             )
@@ -3054,6 +3056,40 @@ class VibeApp(App):  # noqa: PLR0904
         status = "Opened" if opened else "Generated"
         await self._mount_and_scroll(
             UserCommandMessage(f"{status} session memory graph: `{graph_path}`")
+        )
+
+    async def _sync_memory_neo4j(self, **kwargs: Any) -> None:
+        from vibe.core.memory import sync_project_memory_to_neo4j
+
+        config = self.config.session_memory_neo4j
+        try:
+            result = await asyncio.to_thread(
+                sync_project_memory_to_neo4j,
+                self.config.session_logging,
+                config,
+                exclude_session_id=self.agent_loop.session_id,
+            )
+            opened = await asyncio.to_thread(webbrowser.open, config.browser_url)
+        except Exception as error:
+            await self._mount_and_scroll(
+                ErrorMessage(
+                    f"Failed to sync session memory to Neo4j: {error}",
+                    collapsed=self._tools_collapsed,
+                )
+            )
+            return
+        status = "Opened Neo4j Browser" if opened else "Synced Neo4j"
+        await self._mount_and_scroll(
+            UserCommandMessage(
+                f"{status}: **{result.node_count}** knowledge nodes, "
+                f"**{result.edge_count}** relationships and "
+                f"**{result.evidence_count}** evidence nodes in database "
+                f"`{result.database}` (dataset `{result.dataset}`).\n\n"
+                'Run `MATCH path=(source:VibeMemory {dataset: "sessions"})'
+                "-[relation]->(target:VibeMemory) WHERE NOT target:Evidence "
+                "RETURN path LIMIT 150` "
+                "to explore it."
+            )
         )
 
     async def _rename_session(self, cmd_args: str = "", **kwargs: Any) -> None:

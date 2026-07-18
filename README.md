@@ -766,6 +766,59 @@ browser visualization. The graph is stored locally as `knowledge_graph.json`
 under `session_logging.save_dir`; its visualization is written beside it as
 `knowledge_graph.html`. Both are rebuilt from at most the 50 latest sessions.
 
+##### Neo4j backend
+
+The same typed graph can also be synchronized to a real Neo4j database. The
+JSON file remains a local cache/export, while Neo4j stores `User`, `Project`,
+`Session`, `Concept`, `Tool`, and `Evidence` nodes with native relationships
+such as `PREFERS`, `USED_TOOL`, `FAILED_WITH`, and `AVOIDS`.
+
+For a local, localhost-only hackathon instance without authentication:
+
+```bash
+docker compose -f compose.neo4j.yml up -d
+```
+
+Then add this configuration to `~/.vibe/config.toml`:
+
+```toml
+[session_memory_neo4j]
+enabled = true
+uri = "bolt://localhost:7687"
+username = "neo4j"
+password_env_var = ""
+database = "neo4j"
+browser_url = "http://localhost:7474"
+```
+
+Use `/memory-neo4j` to rebuild the memory, synchronize it, and open Neo4j
+Browser. For an authenticated server or Neo4j Aura, set `uri`, `username`, and
+`database`, put the password in an environment variable, and set
+`password_env_var` to that variable's name. Credentials are never stored in the
+graph or configuration.
+
+To populate a dense demo graph with 12 projects, 96 sessions, hundreds of
+observations, tool failures, and supporting evidence:
+
+```bash
+uv run python scripts/seed_neo4j_demo.py --no-auth
+```
+
+The demo is stored in a separate `demo` dataset, so synchronizing real Vibe
+sessions does not erase it. In Neo4j Browser, this query shows the main topology
+without expanding every evidence node:
+
+```cypher
+MATCH path=(project:Project {dataset: "demo"})-[relation]->(target:VibeMemory)
+WHERE NOT target:Evidence
+RETURN path
+LIMIT 250
+```
+
+The Compose file binds Neo4j only to `127.0.0.1`. Its default no-auth mode is
+intended for local demos only; set `NEO4J_AUTH=neo4j/<password>` and configure
+`NEO4J_PASSWORD` before using it beyond that scenario.
+
 #### Working Directory Control
 
 Use the `--workdir` option to specify a working directory:

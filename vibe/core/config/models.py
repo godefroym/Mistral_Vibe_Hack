@@ -69,6 +69,17 @@ class SessionLoggingConfig(BaseSettings):
         return str(Path(v).expanduser().resolve())
 
 
+class Neo4jMemoryConfig(BaseSettings):
+    model_config = SettingsConfigDict(extra="ignore")
+
+    enabled: bool = False
+    uri: str = "bolt://localhost:7687"
+    username: str = "neo4j"
+    password_env_var: str = "NEO4J_PASSWORD"
+    database: str = "neo4j"
+    browser_url: str = "http://localhost:7474"
+
+
 class ProviderConfig(BaseModel):
     name: str
     api_base: str

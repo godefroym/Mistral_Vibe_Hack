@@ -3,13 +3,14 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
-from vibe.core.config import SessionLoggingConfig
+from vibe.core.config import Neo4jMemoryConfig, SessionLoggingConfig
 from vibe.core.logger import logger
 from vibe.core.memory._extractor import (
     GLOBAL_SCOPE,
     KnowledgeGraphExtractor,
     project_node_id,
 )
+from vibe.core.memory._neo4j import Neo4jKnowledgeGraphStore
 from vibe.core.memory._store import KnowledgeGraphStore
 from vibe.core.memory._visualization import (
     GRAPH_VISUALIZATION_FILENAME,
@@ -22,6 +23,7 @@ from vibe.core.memory.models import (
     KnowledgeNodeType,
     KnowledgeRelation,
     MemorySuggestion,
+    Neo4jSyncResult,
 )
 from vibe.core.session.session_loader import SessionLoader
 
@@ -58,12 +60,15 @@ class KnowledgeGraphService:
         self,
         session_config: SessionLoggingConfig,
         *,
+        neo4j_config: Neo4jMemoryConfig | None = None,
         max_sessions: int = DEFAULT_MAX_SESSIONS,
     ) -> None:
         self.session_config = session_config
+        self.neo4j_config = neo4j_config
         self.max_sessions = max_sessions
         self.store = KnowledgeGraphStore(Path(session_config.save_dir))
         self.extractor = KnowledgeGraphExtractor()
+        self.last_neo4j_sync: Neo4jSyncResult | None = None
 
     @property
     def graph_path(self) -> Path:
@@ -112,6 +117,10 @@ class KnowledgeGraphService:
 
         self.extractor.promote_repeated_usage(graph)
         self.store.save(graph)
+        if self.neo4j_config is not None and self.neo4j_config.enabled:
+            self.last_neo4j_sync = Neo4jKnowledgeGraphStore(self.neo4j_config).sync(
+                graph
+            )
         return graph
 
     def suggestions(
@@ -259,11 +268,12 @@ class KnowledgeGraphService:
 def load_first_turn_memory_suggestions(
     session_config: SessionLoggingConfig,
     *,
+    neo4j_config: Neo4jMemoryConfig | None = None,
     prompt: str,
     current_project: Path,
     exclude_session_id: str | None = None,
 ) -> list[MemorySuggestion]:
-    service = KnowledgeGraphService(session_config)
+    service = KnowledgeGraphService(session_config, neo4j_config=neo4j_config)
     graph = service.refresh(exclude_session_id=exclude_session_id)
     return service.suggestions(graph, prompt=prompt, current_project=current_project)
 
@@ -271,10 +281,11 @@ def load_first_turn_memory_suggestions(
 def render_project_memory(
     session_config: SessionLoggingConfig,
     *,
+    neo4j_config: Neo4jMemoryConfig | None = None,
     current_project: Path,
     exclude_session_id: str | None = None,
 ) -> str:
-    service = KnowledgeGraphService(session_config)
+    service = KnowledgeGraphService(session_config, neo4j_config=neo4j_config)
     graph = service.refresh(exclude_session_id=exclude_session_id)
     return service.render_summary(graph, current_project=current_project)
 
@@ -282,13 +293,29 @@ def render_project_memory(
 def write_project_memory_graph(
     session_config: SessionLoggingConfig,
     *,
+    neo4j_config: Neo4jMemoryConfig | None = None,
     current_project: Path,
     exclude_session_id: str | None = None,
 ) -> Path:
-    service = KnowledgeGraphService(session_config)
+    service = KnowledgeGraphService(session_config, neo4j_config=neo4j_config)
     graph = service.refresh(exclude_session_id=exclude_session_id)
     return save_knowledge_graph_visualization(
         graph,
         output_path=service.graph_path.parent / GRAPH_VISUALIZATION_FILENAME,
         current_project_id=project_node_id(current_project),
     )
+
+
+def sync_project_memory_to_neo4j(
+    session_config: SessionLoggingConfig,
+    neo4j_config: Neo4jMemoryConfig,
+    *,
+    exclude_session_id: str | None = None,
+) -> Neo4jSyncResult:
+    if not neo4j_config.enabled:
+        raise RuntimeError("Neo4j session memory is disabled in config.toml")
+    service = KnowledgeGraphService(session_config, neo4j_config=neo4j_config)
+    service.refresh(exclude_session_id=exclude_session_id)
+    if service.last_neo4j_sync is None:
+        raise RuntimeError("Neo4j session memory did not produce a sync result")
+    return service.last_neo4j_sync

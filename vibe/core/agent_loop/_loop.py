@@ -1337,6 +1337,7 @@ class AgentLoop(AgentLoopHooksMixin):  # noqa: PLR0904
             suggestions = await asyncio.to_thread(
                 load_first_turn_memory_suggestions,
                 self.config.session_logging,
+                neo4j_config=self.config.session_memory_neo4j,
                 prompt=user_msg,
                 current_project=Path.cwd(),
                 exclude_session_id=self.session_id,

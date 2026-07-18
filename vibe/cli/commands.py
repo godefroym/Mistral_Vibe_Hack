@@ -96,6 +96,11 @@ class CommandRegistry:
                 description="Open an interactive visualization of session memory",
                 handler="_show_memory_graph",
             ),
+            "memory-neo4j": Command(
+                aliases=frozenset(["/memory-neo4j"]),
+                description="Sync session memory to Neo4j and open Neo4j Browser",
+                handler="_sync_memory_neo4j",
+            ),
             "debug": Command(
                 aliases=frozenset(["/debug"]),
                 description="Toggle debug console",

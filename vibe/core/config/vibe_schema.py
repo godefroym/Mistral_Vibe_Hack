@@ -42,6 +42,7 @@ from vibe.core.config.models import (
     MCPServer,
     MissingAPIKeyError,
     ModelConfig,
+    Neo4jMemoryConfig,
     OtelRedactionMode,
     ProjectContextConfig,
     ProviderConfig,
@@ -350,6 +351,9 @@ class VibeConfigSchema(ConfigSchema):
     )
     session_logging: Annotated[SessionLoggingConfig, WithReplaceMerge()] = Field(
         default_factory=SessionLoggingConfig
+    )
+    session_memory_neo4j: Annotated[Neo4jMemoryConfig, WithReplaceMerge()] = Field(
+        default_factory=Neo4jMemoryConfig
     )
     experiments: Annotated[ExperimentsConfig, WithReplaceMerge()] = Field(
         default_factory=ExperimentsConfig
