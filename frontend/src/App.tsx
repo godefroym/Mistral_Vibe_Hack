@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import Sidebar, { View } from "./components/Sidebar";
 import WelcomeScreen from "./components/WelcomeScreen";
 import ContexteGraph from "./components/ContexteGraph";
+import ChatView, { ChatMessage } from "./components/ChatView";
 import { GraphData } from "./types";
 
 export default function App() {
@@ -9,6 +10,7 @@ export default function App() {
   const [graph, setGraph] = useState<GraphData>({ clusters: [], links: [] });
   const [tokensSaved, setTokensSaved] = useState(0);
   const [pulsedNodeIds, setPulsedNodeIds] = useState<string[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
 
   const fetchGraph = async () => {
     try {
@@ -62,12 +64,28 @@ export default function App() {
       <Sidebar
         view={view}
         onSelectView={setView}
-        onNewChat={() => setView("welcome")}
+        onNewChat={() => {
+          setMessages([]);
+          setView("welcome");
+        }}
         chats={["Memory Graph Integration", "MNEME fusion", "Neo4j session memory"]}
       />
       <main className="flex-1 h-full flex flex-col min-w-0">
         {view === "welcome" ? (
-          <WelcomeScreen onOpenContexte={() => setView("contexte")} />
+          <WelcomeScreen
+            onOpenContexte={() => setView("contexte")}
+            onSend={(text) => {
+              setMessages([{ role: "user", content: text }]);
+              setView("chat");
+            }}
+          />
+        ) : view === "chat" ? (
+          <ChatView
+            messages={messages}
+            setMessages={setMessages}
+            onOpenContexte={() => setView("contexte")}
+            onGraphChanged={fetchGraph}
+          />
         ) : (
           <ContexteGraph
             graph={graph}

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -21,7 +22,18 @@ from vibe.core.memory.models import (
     KnowledgeRelation,
 )
 
-CONCEPT_CATEGORIES = frozenset({"language", "framework", "api", "color", "theme"})
+CONCEPT_CATEGORIES = frozenset({
+    "decision",
+    "gotcha",
+    "pattern",
+    "architecture",
+    "language",
+    "framework",
+    "api",
+    "database",
+    "theme",
+    "color",
+})
 _GRAPH_TTL_S = 3.0
 _cache: dict[str, tuple[float, KnowledgeGraph]] = {}
 
@@ -121,12 +133,12 @@ def _dominant_category(pairs: list[tuple[KnowledgeEdge, KnowledgeNode]]) -> str:
 
 
 _RELATION_VERB = {
-    "prefers": "préféré",
-    "uses": "utilisé",
-    "used_tool": "outil appelé",
-    "failed_with": "a échoué avec",
-    "avoids": "évité",
-    "refines": "affine",
+    "prefers": "preferred",
+    "uses": "used",
+    "used_tool": "tool invoked",
+    "failed_with": "failed",
+    "avoids": "avoided",
+    "refines": "refines",
 }
 
 
@@ -145,10 +157,11 @@ def _node_summary(
         edge.evidence[0].excerpt if edge.evidence else "",
     )
     verb = _RELATION_VERB.get(edge.relation.value, edge.relation.value)
-    sessions = len({e.session_id for e in edge.evidence}) or 1
+    count = len({e.session_id for e in edge.evidence}) or 1
+    plural = "session" if count == 1 else "sessions"
     base = (
-        f"{node_label} — {verb}, observé sur {sessions} session(s) "
-        f"(confiance {edge.confidence:.0%})."
+        f"{node_label} — {verb}, seen across {count} {plural} "
+        f"({edge.confidence:.0%} confidence)."
     )
     return f"{base} {excerpt}" if excerpt else base
 
@@ -171,7 +184,7 @@ async def api_graph(request: Request) -> Response:
                 "id": cluster_id,
                 "label": projects[project_id].label
                 if project_id in projects
-                else "Autres sessions",
+                else "Other sessions",
                 "sessions": [],
             },
         )
@@ -266,6 +279,7 @@ async def api_session(request: Request) -> Response:
             "type": node.type.value,
             "category": node.category or "general",
             "relation": edge.relation.value,
+            "enabled": node.enabled,
             "summary": _node_summary(edge, node.label, session.id, sessions_by_id),
             "evidence": [e.excerpt for e in edge.evidence[:5]],
         })
@@ -307,6 +321,115 @@ async def api_suggestions(request: Request) -> Response:
     })
 
 
+_CHAT_SYSTEM = """You are MNEME, the persistent memory of Mistral Vibe.
+You help the user design and build their projects.
+The "memories" below come from their past sessions: real decisions, gotchas and
+conventions they already settled on. Treat them as binding project constraints
+when relevant, and state explicitly which ones you are reusing and why.
+Answer in English, in markdown, concrete and well structured."""
+
+
+def _mistral_chat(system: str, messages: list[dict[str, str]]) -> str | None:
+    import logging
+
+    import httpx
+
+    from mneme.config import (
+        API_RETRIES,
+        ARBITER_MODEL,
+        CHAT_TIMEOUT_S,
+        MISTRAL_API_URL,
+        api_key,
+    )
+
+    log = logging.getLogger("mneme")
+    key = api_key()
+    if not key:
+        log.warning("mneme chat: no MISTRAL_API_KEY resolved")
+        return None
+    payload = {
+        "model": ARBITER_MODEL,
+        "temperature": 0.4,
+        "messages": [{"role": "system", "content": system}, *messages],
+    }
+    for _ in range(API_RETRIES + 1):
+        try:
+            response = httpx.post(
+                f"{MISTRAL_API_URL}/chat/completions",
+                headers={"Authorization": f"Bearer {key}"},
+                json=payload,
+                timeout=CHAT_TIMEOUT_S,
+            )
+            response.raise_for_status()
+            content = response.json()["choices"][0]["message"]["content"]
+            return content if isinstance(content, str) else None
+        except (httpx.HTTPError, KeyError, TypeError, ValueError) as error:
+            log.warning("mneme chat call failed: %r", error)
+            continue
+    return None
+
+
+async def api_chat(request: Request) -> Response:
+    try:
+        body = await request.json()
+    except json.JSONDecodeError:
+        return JSONResponse({"error": "invalid json"}, status_code=400)
+    raw_messages = body.get("messages")
+    if not isinstance(raw_messages, list) or not raw_messages:
+        return JSONResponse({"error": "messages required"}, status_code=400)
+    messages = [
+        {"role": str(m.get("role", "user")), "content": str(m.get("content", ""))}
+        for m in raw_messages
+        if isinstance(m, dict)
+    ]
+    memories = [m for m in (body.get("memories") or []) if isinstance(m, dict)]
+    if memories:
+        context = "\n".join(
+            f"- {m.get('label', '')} : {m.get('description') or m.get('summary') or ''}"
+            for m in memories
+        )
+        system = f"{_CHAT_SYSTEM}\n\nMemories the user selected:\n{context}"
+    else:
+        system = f"{_CHAT_SYSTEM}\n\n(No memory selected for this answer.)"
+
+    reply = await asyncio.to_thread(_mistral_chat, system, messages)
+    if reply is None:
+        reply = "[offline] Could not reach the Mistral API — check MISTRAL_API_KEY."
+
+    if memories:
+        last_user = next(
+            (m["content"] for m in reversed(messages) if m["role"] == "user"), ""
+        )
+        with contextlib.suppress(Exception):
+            from mneme.cli_bridge import record_picks
+
+            await asyncio.to_thread(
+                record_picks, last_user, [str(m.get("label", "")) for m in memories]
+            )
+        _cache.clear()
+    return JSONResponse({"reply": reply})
+
+
+async def api_node_toggle(request: Request) -> Response:
+    from vibe.core.memory._neo4j import Neo4jKnowledgeGraphStore
+
+    node_id = request.path_params["node_id"]
+    try:
+        body = await request.json()
+    except json.JSONDecodeError:
+        body = {}
+    enabled = bool(body.get("enabled", False))
+    dataset = os.environ.get("MNEME_NEO4J_DATASET", "vibe")
+    ok = await asyncio.to_thread(
+        Neo4jKnowledgeGraphStore(_neo4j_config()).set_node_enabled,
+        node_id,
+        enabled,
+        dataset=dataset,
+    )
+    _cache.clear()
+    return JSONResponse({"success": ok, "id": node_id, "enabled": enabled})
+
+
 def graph_signature() -> tuple[int, int]:
     dataset = os.environ.get("MNEME_NEO4J_DATASET", "vibe")
     graph = _load_uncached(dataset)
@@ -320,4 +443,6 @@ def session_graph_routes() -> list[Route]:
         Route("/api/session/{session_id}", api_session),
         Route("/api/suggestions", api_suggestions),
         Route("/api/link", api_link, methods=["POST"]),
+        Route("/api/chat", api_chat, methods=["POST"]),
+        Route("/api/node/{node_id}/toggle", api_node_toggle, methods=["POST"]),
     ]

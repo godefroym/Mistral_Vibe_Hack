@@ -3,6 +3,8 @@ from __future__ import annotations
 import os
 
 from mneme.config import is_disabled
+
+MIN_TOPIC_CHARS = 15
 from vibe.core.config import Neo4jMemoryConfig
 from vibe.core.memory.models import KnowledgeGraph
 
@@ -42,10 +44,12 @@ def record_picks(prompt: str, labels: list[str]) -> bool:
     """Write the CLI's chosen memories back to the shared graph so the app updates."""
     if is_disabled() or not labels:
         return False
+    topic = prompt.strip().splitlines()[0][:70] if prompt.strip() else ""
+    if len(topic) < MIN_TOPIC_CHARS:  # skip greetings and one-word pings
+        return False
     try:
         from vibe.core.memory._neo4j import Neo4jKnowledgeGraphStore
 
-        topic = prompt.strip().splitlines()[0][:70] or "New request"
         return Neo4jKnowledgeGraphStore(_config()).record_cli_session(
             session_label=topic,
             project_id="project:cli-requests",

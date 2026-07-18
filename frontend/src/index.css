@@ -35,3 +35,36 @@ body {
   100% { transform: scale(1); filter: brightness(1); }
 }
 .node-pulse { animation: node-pulse 1.4s ease-in-out; }
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes fade-in-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-in { animation: fade-in .35s ease-out both; }
+.animate-fade-in-up { animation: fade-in-up .38s cubic-bezier(.22,.8,.3,1) both; }
+
+/* Claude-Code-style shimmering status line */
+@keyframes shimmer-sweep {
+  0% { background-position: 120% 0; }
+  100% { background-position: -20% 0; }
+}
+.shimmer {
+  background: linear-gradient(90deg, #78756e 0%, #78756e 35%, #1a1a19 50%, #78756e 65%, #78756e 100%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer-sweep 2.2s linear infinite;
+}
+
+@keyframes sleep-z {
+  0% { transform: translate(0,0) scale(.6); opacity: 0; }
+  40% { opacity: .9; }
+  100% { transform: translate(7px,-15px) scale(1.1); opacity: 0; }
+}
+.sleep-z-1 { animation: sleep-z 2.6s ease-in-out infinite; }
+.sleep-z-2 { animation: sleep-z 2.6s ease-in-out infinite; animation-delay: 1.3s; }

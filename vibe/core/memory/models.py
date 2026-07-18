@@ -41,6 +41,7 @@ class KnowledgeNode(BaseModel):
     type: KnowledgeNodeType
     label: str
     category: str | None = None
+    enabled: bool = True
 
 
 class KnowledgeEdge(BaseModel):

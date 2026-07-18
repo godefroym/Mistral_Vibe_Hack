@@ -32,6 +32,7 @@ export interface SessionNode {
   relation: string;
   summary: string;
   evidence: string[];
+  enabled: boolean;
 }
 
 export interface SessionDetail {
@@ -50,13 +51,16 @@ export interface Suggestion {
 }
 
 export const CATEGORY_COLORS: Record<string, string> = {
-  language: "#fa500f",
+  decision: "#fa500f",
+  gotcha: "#e11d48",
+  pattern: "#7c3aed",
+  architecture: "#2563eb",
+  language: "#0f766e",
   framework: "#7c3aed",
   api: "#0ea5e9",
-  color: "#e11d48",
-  theme: "#f59e0b",
   database: "#059669",
-  architecture: "#2563eb",
+  theme: "#f59e0b",
+  color: "#e11d48",
   tool: "#78716c",
   general: "#a8a29e",
 };

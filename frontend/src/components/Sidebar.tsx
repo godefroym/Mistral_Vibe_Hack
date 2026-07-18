@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import MistralMark from "./MistralMark";
 
-export type View = "welcome" | "contexte";
+export type View = "welcome" | "chat" | "contexte";
 
 interface SidebarProps {
   view: View;
@@ -64,7 +64,7 @@ export default function Sidebar({ view, onSelectView, onNewChat, chats }: Sideba
           className="w-full flex items-center gap-2.5 px-2.5 py-2 text-[13.5px] font-semibold rounded-lg hover:bg-hover transition-colors text-left"
         >
           <Plus className="w-4 h-4" />
-          Nouveau chat
+          New chat
         </button>
         <button
           onClick={() => onSelectView("contexte")}
@@ -75,22 +75,22 @@ export default function Sidebar({ view, onSelectView, onNewChat, chats }: Sideba
           }`}
         >
           <LayoutGrid className="w-4 h-4" />
-          Contexte
+          Context
         </button>
         <button className="w-full flex items-center justify-between px-2.5 py-2 text-[13.5px] rounded-lg hover:bg-hover transition-colors text-left">
           <span className="flex items-center gap-2.5">
             <Clock className="w-4 h-4" />
-            Planifiées
+            Scheduled
           </span>
           <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#e3e7fb] text-[#4f5bd5]">
-            Aperçu
+            Preview
           </span>
         </button>
       </nav>
 
       <div className="px-4 mt-4 mb-1 flex items-center justify-between">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">
-          Projets
+          Projects
         </span>
         <button className="text-muted hover:text-ink transition-colors">
           <FolderPlus className="w-3.5 h-3.5" />
@@ -128,7 +128,7 @@ export default function Sidebar({ view, onSelectView, onNewChat, chats }: Sideba
         </button>
         <button className="w-full mt-1.5 flex items-center gap-2 px-3 py-2 rounded-lg text-[13px] font-medium text-white bg-gradient-to-r from-mistral-amber to-mistral-orange hover:opacity-95 transition-opacity">
           <span className="text-base leading-none">↑</span>
-          Passez à Pro
+          Upgrade to Pro
         </button>
       </div>
     </aside>

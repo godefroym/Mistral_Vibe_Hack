@@ -24,6 +24,7 @@ CURATOR_MODEL = "ministral-8b-latest"
 ARBITER_MODEL = "mistral-large-latest"
 
 API_TIMEOUT_S = 20.0
+CHAT_TIMEOUT_S = 120.0  # user-facing generations are long; 20s is an embedding budget
 API_RETRIES = 1
 MISTRAL_API_URL = "https://api.mistral.ai/v1"
 
@@ -41,12 +42,23 @@ def is_disabled() -> bool:
 def api_key() -> str | None:
     if value := os.environ.get("MISTRAL_API_KEY"):
         return value
+    # Not cwd-dependent: the server may be spawned from anywhere.
+    candidates = [
+        Path(root) / ".env" if (root := os.environ.get("MNEME_PROJECT_ROOT")) else None,
+        Path.cwd() / ".env",
+        Path.home() / ".vibe" / ".env",
+    ]
     try:
         from dotenv import dotenv_values
 
-        return dotenv_values(Path.cwd() / ".env").get("MISTRAL_API_KEY")
+        for path in candidates:
+            if path is None or not path.is_file():
+                continue
+            if value := dotenv_values(path).get("MISTRAL_API_KEY"):
+                return value
     except (ImportError, OSError):
         return None
+    return None
 
 
 def memory_path(project_root: Path | None = None) -> Path:

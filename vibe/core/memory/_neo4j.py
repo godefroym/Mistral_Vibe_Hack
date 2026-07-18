@@ -4,7 +4,6 @@ from datetime import UTC, datetime
 import hashlib
 import os
 from typing import Any, LiteralString, cast
-from uuid import uuid4
 
 from neo4j import GraphDatabase, ManagedTransaction
 
@@ -109,10 +108,30 @@ class Neo4jKnowledgeGraphStore:
             "MATCH (node:VibeMemory {dataset: $dataset}) "
             "WHERE NOT node:Evidence "
             "RETURN node.memory_id AS memory_id, node.node_type AS node_type, "
-            "node.display_label AS display_label, node.category AS category",
+            "node.display_label AS display_label, node.category AS category, "
+            "COALESCE(node.enabled, true) AS enabled",
             dataset=dataset,
         )
         return [record.data() for record in result]
+
+    def set_node_enabled(
+        self, node_id: str, enabled: bool, *, dataset: str = "vibe"
+    ) -> bool:
+        try:
+            with GraphDatabase.driver(self.config.uri, auth=self._auth()) as driver:
+                driver.verify_connectivity()
+                with driver.session(database=self.config.database) as session:
+                    session.run(
+                        "MATCH (n:VibeMemory {memory_id: $id, dataset: $d}) "
+                        "SET n.enabled = $enabled",
+                        id=node_id,
+                        d=dataset,
+                        enabled=enabled,
+                    ).consume()
+            return True
+        except Exception as error:
+            logger.warning("Neo4j set_node_enabled failed error=%s", error)
+            return False
 
     @staticmethod
     def _read_edges(tx: ManagedTransaction, dataset: str) -> list[dict[str, Any]]:
@@ -180,7 +199,10 @@ class Neo4jKnowledgeGraphStore:
         concept_ids: list[str],
         dataset: str = "vibe",
     ) -> bool:
-        session_id = f"session:cli-{uuid4().hex[:10]}"
+        # Stable id per request text: repeating the same ask updates one node
+        # instead of piling up duplicates.
+        digest = hashlib.sha256(session_label.strip().lower().encode()).hexdigest()[:10]
+        session_id = f"session:cli-{digest}"
         session_raw = session_id.split(":", 1)[-1]
         try:
             with GraphDatabase.driver(self.config.uri, auth=self._auth()) as driver:
@@ -223,7 +245,7 @@ class Neo4jKnowledgeGraphStore:
                             pid=project_id,
                             d=dataset,
                             ts=_now(),
-                            eid=f"evidence:cli-{uuid4().hex[:12]}",
+                            eid=f"evidence:cli-{digest}-{hashlib.sha256(concept_id.encode()).hexdigest()[:8]}",
                             excerpt=f"{session_label}: reused {concept_id.split(':')[-1]} from past sessions.",
                             sraw=session_raw,
                         ).consume()
@@ -342,6 +364,7 @@ def _node_from_row(row: dict[str, Any]) -> KnowledgeNode | None:
         type=node_type,
         label=str(row.get("display_label") or memory_id),
         category=category if isinstance(category, str) else None,
+        enabled=bool(row.get("enabled", True)),
     )
 
 

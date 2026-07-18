@@ -110,9 +110,9 @@ export default function ContexteGraph({
         id: n.id,
         label: short(n.label, 16),
         category: n.category,
-        color: categoryColor(n.category),
+        color: n.enabled ? categoryColor(n.category) : "#b9b4a8",
         size: 18,
-        sub: n.relation,
+        sub: n.enabled ? n.relation : "sleeping",
         kind: "node" as const,
         node: n,
       }));
@@ -312,12 +312,12 @@ export default function ContexteGraph({
           {pulsedNodeIds.length > 0 && (
             <span className="flex items-center gap-1.5 text-[12px] font-semibold px-2.5 py-1 rounded-full bg-mistral-orange/15 text-mistral-orange">
               <Zap className="w-3.5 h-3.5" />
-              {pulsedNodeIds.length} mémoire(s) rappelée(s)
+              {pulsedNodeIds.length} memories recalled
             </span>
           )}
           <span className="text-[12px] px-2.5 py-1 rounded-full bg-hover">
             <span className="font-bold text-mistral-orange">{tokensSaved.toLocaleString()}</span>
-            <span className="text-muted ml-1.5">tokens économisés</span>
+            <span className="text-muted ml-1.5">context tokens saved</span>
           </span>
         </div>
       </header>
@@ -359,7 +359,7 @@ export default function ContexteGraph({
                   setLinkMode((m) => !m);
                   setLinkSource(null);
                 }}
-                title="Lier deux clusters"
+                title="Link two clusters"
                 className={`p-1.5 rounded-lg border ${
                   linkMode
                     ? "bg-mistral-orange text-white border-mistral-orange"
@@ -373,7 +373,7 @@ export default function ContexteGraph({
 
           {linkMode && (
             <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 px-3 py-1.5 rounded-full bg-mistral-orange text-white text-[12px] font-medium shadow">
-              {linkSource ? "Cliquez le second cluster à lier" : "Cliquez un premier cluster"}
+              {linkSource ? "Click the second cluster to link" : "Click a first cluster"}
             </div>
           )}
 
@@ -443,6 +443,7 @@ export default function ContexteGraph({
               {sim.map((item) => {
                 const pulsed = item.kind === "node" && pulsedNodeIds.includes(item.id);
                 const active = selectedNode?.id === item.id;
+                const asleep = item.kind === "node" && item.node?.enabled === false;
                 return (
                   <g
                     key={item.id}
@@ -477,9 +478,37 @@ export default function ContexteGraph({
                         />
                       </circle>
                     )}
-                    <g className={pulsed ? "node-pulse" : "float-bob"}>
-                      <PixelCat pose={poseForCategory(item.category)} color={item.color} size={item.size} />
+                    <g className={pulsed ? "node-pulse" : asleep ? undefined : "float-bob"}>
+                      <PixelCat
+                        pose={asleep ? "sleeping" : poseForCategory(item.category)}
+                        color={item.color}
+                        size={item.size}
+                      />
                     </g>
+                    {asleep && (
+                      <g className="pointer-events-none">
+                        <text
+                          x={item.size * 0.8}
+                          y={-item.size * 0.7}
+                          fill="#78756e"
+                          fontSize={9}
+                          fontWeight={700}
+                          className="sleep-z-1"
+                        >
+                          z
+                        </text>
+                        <text
+                          x={item.size * 1.15}
+                          y={-item.size * 1.1}
+                          fill="#a8a29e"
+                          fontSize={11}
+                          fontWeight={700}
+                          className="sleep-z-2"
+                        >
+                          Z
+                        </text>
+                      </g>
+                    )}
                     <text y={item.size + 18} textAnchor="middle" fill={active ? "#1a1a19" : "#1a1a19"} fontSize={12} fontWeight={active ? 700 : 500}>
                       {item.label}
                     </text>
@@ -495,19 +524,48 @@ export default function ContexteGraph({
           <Legend />
         </div>
 
-        {level === "session" && <DetailsPanel node={selectedNode} onClose={() => setSelectedNode(null)} />}
+        {level === "session" && (
+          <DetailsPanel
+            node={selectedNode}
+            onClose={() => setSelectedNode(null)}
+            onToggleEnabled={async (node) => {
+              const next = !node.enabled;
+              try {
+                await fetch(`/api/node/${encodeURIComponent(node.id)}/toggle`, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ enabled: next }),
+                });
+              } catch {
+                return;
+              }
+              setSelectedNode({ ...node, enabled: next });
+              setSession((s) =>
+                s
+                  ? {
+                      ...s,
+                      nodes: s.nodes.map((n) =>
+                        n.id === node.id ? { ...n, enabled: next } : n
+                      ),
+                    }
+                  : s
+              );
+              onGraphChanged();
+            }}
+          />
+        )}
       </div>
     </div>
   );
 }
 
 const LEGEND: [string, string][] = [
-  ["language", "Langage"],
-  ["framework", "Framework"],
-  ["api", "API"],
-  ["database", "Base de données"],
+  ["decision", "Decision"],
+  ["gotcha", "Gotcha"],
+  ["pattern", "Pattern"],
   ["architecture", "Architecture"],
-  ["theme", "Thème"],
+  ["framework", "Framework"],
+  ["database", "Database"],
 ];
 
 function Legend() {

@@ -30,7 +30,18 @@ from vibe.core.session.session_loader import SessionLoader
 
 DEFAULT_MAX_SESSIONS = 50
 IGNORE_MEMORY_SUGGESTIONS_LABEL = "None of these suggestions"
-SUGGESTION_CATEGORIES = frozenset({"language", "framework", "api", "color", "theme"})
+SUGGESTION_CATEGORIES = frozenset({
+    "language",
+    "framework",
+    "api",
+    "color",
+    "theme",
+    "database",
+    "decision",
+    "architecture",
+    "gotcha",
+    "pattern",
+})
 TOKEN_PATTERN = re.compile(r"[\w+#.]+", re.UNICODE)
 STOPWORDS = frozenset({
     "a",
@@ -155,7 +166,9 @@ class KnowledgeGraphService:
             if not in_scope(edge.scope):
                 continue
             node = graph.get_node(edge.target_id)
-            if node is None or node.category not in SUGGESTION_CATEGORIES:
+            if node is None or not node.enabled:
+                continue
+            if node.category not in SUGGESTION_CATEGORIES:
                 continue
             score = edge.confidence
             if edge.scope == current_scope:

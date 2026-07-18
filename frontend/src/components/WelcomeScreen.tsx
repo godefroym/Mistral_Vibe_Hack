@@ -5,15 +5,16 @@ import { Suggestion, categoryColor } from "../types";
 
 interface WelcomeScreenProps {
   onOpenContexte: () => void;
+  onSend: (text: string) => void;
 }
 
 const FALLBACK: { icon: typeof FlaskConical; text: string }[] = [
-  { icon: FlaskConical, text: "Configurer et découvrir ce que Work peut faire" },
-  { icon: Compass, text: "Recherche approfondie sur les dernières actualités en IA" },
-  { icon: Plug, text: "Connectez vos applications pour des réponses plus pertinentes" },
+  { icon: FlaskConical, text: "Set up and explore what Work can do" },
+  { icon: Compass, text: "Deep research on the latest AI news" },
+  { icon: Plug, text: "Connect your apps for more relevant answers" },
 ];
 
-export default function WelcomeScreen({ onOpenContexte }: WelcomeScreenProps) {
+export default function WelcomeScreen({ onOpenContexte, onSend }: WelcomeScreenProps) {
   const [prompt, setPrompt] = useState("");
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
 
@@ -43,7 +44,7 @@ export default function WelcomeScreen({ onOpenContexte }: WelcomeScreenProps) {
           <MistralMark size={40} />
         </div>
         <h1 className="text-[34px] leading-tight font-semibold tracking-tight mb-7">
-          Bon retour, Wassim
+          Welcome back, Wassim
         </h1>
 
         <div className="rounded-2xl border border-line bg-paper shadow-[0_1px_3px_rgba(0,0,0,0.04)] px-3 py-2.5 flex items-center gap-2">
@@ -53,10 +54,19 @@ export default function WelcomeScreen({ onOpenContexte }: WelcomeScreenProps) {
           <input
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="Tapez / pour un accès rapide"
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && prompt.trim()) {
+                e.preventDefault();
+                onSend(prompt.trim());
+              }
+            }}
+            placeholder="Type / for quick access"
             className="flex-1 bg-transparent outline-none text-[15px] placeholder:text-muted"
           />
-          <button className="w-9 h-9 rounded-full bg-[#2a2a28] text-white flex items-center justify-center hover:bg-black transition-colors">
+          <button
+            onClick={() => prompt.trim() && onSend(prompt.trim())}
+            className="w-9 h-9 rounded-full bg-[#2a2a28] text-white flex items-center justify-center hover:bg-black transition-colors"
+          >
             {prompt ? <ArrowUp className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
           </button>
         </div>
@@ -64,13 +74,13 @@ export default function WelcomeScreen({ onOpenContexte }: WelcomeScreenProps) {
         <div className="flex items-center justify-between mt-8 mb-1">
           <span className="text-[15px] font-medium text-muted flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-mistral-orange" />
-            Suggestions issues de votre mémoire
+            Suggestions from your memory
           </span>
           <button
             onClick={onOpenContexte}
             className="text-[13px] text-muted hover:text-ink transition-colors"
           >
-            Voir le contexte
+            Open context
           </button>
         </div>
 
@@ -79,7 +89,12 @@ export default function WelcomeScreen({ onOpenContexte }: WelcomeScreenProps) {
             ? suggestions.slice(0, 3).map((s) => (
                 <button
                   key={s.label}
-                  onClick={onOpenContexte}
+                  onClick={() =>
+                    onSend(
+                      prompt.trim() ||
+                        `Help me start a project using ${s.label}.`
+                    )
+                  }
                   className="group flex items-center gap-3 py-3 border-b border-line/70 text-left hover:bg-hover/60 -mx-2 px-2 rounded-lg transition-colors"
                 >
                   <span
@@ -88,12 +103,12 @@ export default function WelcomeScreen({ onOpenContexte }: WelcomeScreenProps) {
                   />
                   <span className="flex-1">
                     <span className="text-[15px]">
-                      Utiliser <span className="font-medium">{s.label}</span>
+                      Use <span className="font-medium">{s.label}</span>
                     </span>
                     <span className="text-[13px] text-muted ml-2">{s.description}</span>
                   </span>
                   <span className="text-[11px] text-muted opacity-0 group-hover:opacity-100 transition-opacity">
-                    {s.evidenceCount} session(s)
+                    {s.evidenceCount} sessions
                   </span>
                 </button>
               ))

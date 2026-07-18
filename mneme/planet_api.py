@@ -291,5 +291,4 @@ def planet_routes() -> list[Route]:
         Route("/api/conversations/delete", api_delete, methods=["POST"]),
         Route("/api/conversations/update-checks", api_update_checks, methods=["POST"]),
         Route("/api/conversations/stitch", api_stitch, methods=["POST"]),
-        Route("/api/chat", api_chat, methods=["POST"]),
     ]
