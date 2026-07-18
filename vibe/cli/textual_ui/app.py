@@ -826,7 +826,11 @@ class VibeApp(App):  # noqa: PLR0904
     def _show_mneme_hint(self) -> None:
         # --- MNEME hook: propose the memory-graph app URL at startup ---
         with suppress(Exception):
+            from mneme.config import is_disabled
             from mneme.launcher import SERVER_URL
+
+            if is_disabled():
+                return
 
             self.run_worker(
                 self._mount_and_scroll(
