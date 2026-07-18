@@ -64,6 +64,9 @@ export default function ContexteGraph({
   const [loading, setLoading] = useState(false);
   const [linkMode, setLinkMode] = useState(false);
   const [linkSource, setLinkSource] = useState<string | null>(null);
+  const [sleepAnim, setSleepAnim] = useState<{ id: string; kind: "sleep" | "wake" } | null>(
+    null
+  );
 
   const [sim, setSim] = useState<SimItem[]>([]);
   const [zoom, setZoom] = useState(1);
@@ -492,6 +495,7 @@ export default function ContexteGraph({
                 const spotlighted = Boolean(
                   highlight && item.node?.label === highlight
                 );
+                const animating = sleepAnim?.id === item.id ? sleepAnim.kind : null;
                 return (
                   <g
                     key={item.id}
@@ -531,13 +535,17 @@ export default function ContexteGraph({
                       </circle>
                     )}
                     <g
-                      className={
-                        pulsed || spotlighted
-                          ? "node-pulse"
-                          : asleep
-                            ? undefined
-                            : "float-bob"
-                      }
+                      className={`cat-body ${
+                        animating === "sleep"
+                          ? "cat-fall-asleep"
+                          : animating === "wake"
+                            ? "cat-wake-up"
+                            : pulsed || spotlighted
+                              ? "node-pulse"
+                              : asleep
+                                ? ""
+                                : "float-bob"
+                      }`}
                     >
                       <PixelCat
                         pose={asleep ? "sleeping" : poseForCategory(item.category)}
@@ -546,7 +554,7 @@ export default function ContexteGraph({
                       />
                     </g>
                     {asleep && (
-                      <g className="pointer-events-none">
+                      <g className={`pointer-events-none ${animating === "sleep" ? "z-appear" : ""}`}>
                         <text
                           x={item.size * 0.8}
                           y={-item.size * 0.7}
@@ -599,6 +607,8 @@ export default function ContexteGraph({
               } catch {
                 return;
               }
+              setSleepAnim({ id: node.id, kind: next ? "wake" : "sleep" });
+              setTimeout(() => setSleepAnim(null), 1200);
               setSelectedNode({ ...node, enabled: next });
               setSession((s) =>
                 s
