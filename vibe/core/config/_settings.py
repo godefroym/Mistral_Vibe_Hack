@@ -312,7 +312,7 @@ class VibeConfig(BaseSettings):
         default=False,
         description=(
             "Experimental: derive a local knowledge graph from saved sessions and "
-            "confirm relevant preferences on the first turn."
+            "expose relevant preferences and past context to the agent."
         ),
     )
     experimental_bash_tool: bool = Field(

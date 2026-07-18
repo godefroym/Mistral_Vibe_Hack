@@ -20,8 +20,19 @@ from vibe.core.memory.models import KnowledgeEvidence
 
 
 class FakeResult:
+    def __init__(self, records: list[dict[str, Any]] | None = None) -> None:
+        self.records = records or []
+
     def consume(self) -> None:
         return None
+
+    def __iter__(self):
+        return iter(FakeRecord(record) for record in self.records)
+
+
+class FakeRecord(dict[str, Any]):
+    def data(self) -> dict[str, Any]:
+        return dict(self)
 
 
 class FakeTransaction:
@@ -157,6 +168,69 @@ def test_sync_requires_configured_password_environment_variable(
 
     with pytest.raises(RuntimeError, match="MISSING_NEO4J_PASSWORD"):
         store.sync(KnowledgeGraph())
+
+
+def test_load_reconstructs_typed_graph(monkeypatch: pytest.MonkeyPatch) -> None:
+    driver = FakeDriver()
+
+    def fake_run(query: str, **parameters: Any) -> FakeResult:
+        assert parameters["dataset"] == "sessions"
+        if "node.node_type IS NOT NULL" in query:
+            return FakeResult([
+                {
+                    "id": "user:1",
+                    "type": "user",
+                    "label": "Ada",
+                    "category": None,
+                    "generated_at": "2026-07-18T12:00:00+00:00",
+                },
+                {
+                    "id": "concept:python",
+                    "type": "concept",
+                    "label": "Python",
+                    "category": "language",
+                    "generated_at": "2026-07-18T12:00:00+00:00",
+                },
+            ])
+        if "type(relation) IN" in query:
+            assert "PREFERS" in parameters["relation_types"]
+            return FakeResult([
+                {
+                    "source_id": "user:1",
+                    "relation": "PREFERS",
+                    "target_id": "concept:python",
+                    "scope": "global",
+                    "confidence": 0.95,
+                    "occurrences": 2,
+                }
+            ])
+        return FakeResult([
+            {
+                "source_id": "user:1",
+                "target_id": "concept:python",
+                "relation": "prefers",
+                "scope": "global",
+                "session_id": "session-1",
+                "message_id": "message-1",
+                "excerpt": "I prefer Python.",
+                "observed_at": "2026-07-18T11:00:00+00:00",
+            }
+        ])
+
+    monkeypatch.setattr(driver.session_instance, "run", fake_run)
+    monkeypatch.setattr(
+        "vibe.core.memory._neo4j.GraphDatabase.driver", lambda uri, *, auth: driver
+    )
+
+    graph = Neo4jKnowledgeGraphStore(
+        Neo4jMemoryConfig(enabled=True, password_env_var="")
+    ).load()
+
+    assert graph.generated_at == "2026-07-18T12:00:00+00:00"
+    assert [node.label for node in graph.nodes] == ["Ada", "Python"]
+    assert graph.edges[0].relation == KnowledgeRelation.PREFERS
+    assert graph.edges[0].occurrences == 2
+    assert graph.edges[0].evidence[0].excerpt == "I prefer Python."
 
 
 def test_refresh_syncs_to_neo4j_when_enabled(

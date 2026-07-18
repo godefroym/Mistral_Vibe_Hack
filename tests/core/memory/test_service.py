@@ -94,6 +94,7 @@ def test_refresh_extracts_preferences_tools_and_failures(tmp_path: Path) -> None
     relations = {edge.relation for edge in graph.edges}
     assert {"Python", "Google APIs", "Blue color palette", "bash"} <= labels
     assert KnowledgeRelation.PREFERS in relations
+    assert KnowledgeRelation.RECORDED in relations
     assert KnowledgeRelation.USED_TOOL in relations
     assert KnowledgeRelation.FAILED_WITH in relations
     assert service.graph_path.is_file()
@@ -102,6 +103,82 @@ def test_refresh_extracts_preferences_tools_and_failures(tmp_path: Path) -> None
     assert "Python" in summary
     assert "bash" in summary
     assert "Tools that failed" in summary
+
+
+def test_recall_finds_past_decision_in_current_project(tmp_path: Path) -> None:
+    service, project = _service(tmp_path)
+    other_project = tmp_path / "other-project"
+    other_project.mkdir()
+    _write_session(
+        Path(service.session_config.save_dir),
+        session_id="66666666-6666-6666-6666-666666666666",
+        project=project,
+        messages=[
+            LLMMessage(
+                role=Role.assistant,
+                content="Décision: utiliser Supabase pour auth et garder PostgreSQL.",
+            )
+        ],
+        end_time="2026-01-06T12:05:00+00:00",
+    )
+    _write_session(
+        Path(service.session_config.save_dir),
+        session_id="77777777-7777-7777-7777-777777777777",
+        project=other_project,
+        messages=[
+            LLMMessage(
+                role=Role.assistant,
+                content="Décision: utiliser Firebase pour auth sure le prototype.",
+            )
+        ],
+        end_time="2026-01-07T12:05:00+00:00",
+    )
+
+    graph = service.refresh()
+    result = service.recall(
+        graph, query="décision auth", current_project=project, project_only=True
+    )
+
+    assert result.backend == "local"
+    assert result.memories
+    assert "Supabase" in result.memories[0].label
+    assert all("Firebase" not in memory.label for memory in result.memories)
+    assert result.memories[0].relation == KnowledgeRelation.RECORDED
+    assert result.memories[0].project == str(project.resolve())
+
+
+def test_compaction_summary_is_recallable_and_secrets_are_redacted(
+    tmp_path: Path,
+) -> None:
+    service, project = _service(tmp_path)
+    _write_session(
+        Path(service.session_config.save_dir),
+        session_id="88888888-8888-8888-8888-888888888888",
+        project=project,
+        messages=[
+            LLMMessage(
+                role=Role.user,
+                injected=True,
+                content=(
+                    "<previous_user_messages>ignored</previous_user_messages>"
+                    "<compaction_summary>Next step: finish OAuth callback. "
+                    "api_key=sk-super-secret-value "
+                    "MISTRAL_AI_KEY=plain-secret-value</compaction_summary>"
+                ),
+            )
+        ],
+        end_time="2026-01-08T12:05:00+00:00",
+    )
+
+    graph = service.refresh()
+    result = service.recall(graph, query="OAuth next step", current_project=project)
+
+    assert result.memories
+    assert result.memories[0].category == "compaction_summary"
+    assert "OAuth callback" in result.memories[0].label
+    assert "sk-super-secret-value" not in result.memories[0].label
+    assert "plain-secret-value" not in result.memories[0].label
+    assert "[REDACTED]" in result.memories[0].label
 
 
 def test_write_project_memory_graph_creates_interactive_html(tmp_path: Path) -> None:

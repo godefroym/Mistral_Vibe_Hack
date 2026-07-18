@@ -339,6 +339,31 @@ def build_demo_knowledge_graph(
                 scope=project_id,
                 confidence=1.0,
             )
+            memory_label = (
+                f"Session {session_index + 1} on {profile.label}: selected "
+                f"{profile.concepts[session_index % len(profile.concepts)]}, used "
+                f"{profile.tools[session_index % len(profile.tools)]}, and recorded "
+                "the implementation outcome for future continuation."
+            )
+            memory_id = f"memory:{session_id}"
+            graph.add_node(
+                KnowledgeNode(
+                    id=memory_id,
+                    type=KnowledgeNodeType.MEMORY,
+                    label=memory_label,
+                    category="assistant_response",
+                )
+            )
+            graph.add_edge(
+                source_id=session_node_id,
+                relation=KnowledgeRelation.RECORDED,
+                target_id=memory_id,
+                scope=project_id,
+                confidence=0.85,
+                evidence=_evidence(
+                    session_id, session_index, observed_at, memory_label
+                ),
+            )
 
             for offset in range(4):
                 concept = profile.concepts[

@@ -72,6 +72,7 @@ _GRAPH_HTML_TEMPLATE = r"""<!doctype html>
       --user: #7c3aed;
       --project: #2563eb;
       --session: #64748b;
+      --memory: #0891b2;
       --concept: #059669;
       --tool: #d97706;
       --failure: #dc2626;
@@ -87,6 +88,7 @@ _GRAPH_HTML_TEMPLATE = r"""<!doctype html>
         --user: #a78bfa;
         --project: #60a5fa;
         --session: #94a3b8;
+        --memory: #22d3ee;
         --concept: #34d399;
         --tool: #fbbf24;
         --failure: #fb7185;
@@ -240,6 +242,7 @@ _GRAPH_HTML_TEMPLATE = r"""<!doctype html>
           <span class="legend-item"><span class="dot" style="background:var(--user)"></span>User</span>
           <span class="legend-item"><span class="dot" style="background:var(--project)"></span>Project</span>
           <span class="legend-item"><span class="dot" style="background:var(--session)"></span>Session</span>
+          <span class="legend-item"><span class="dot" style="background:var(--memory)"></span>Past context</span>
           <span class="legend-item"><span class="dot" style="background:var(--concept)"></span>Preference</span>
           <span class="legend-item"><span class="dot" style="background:var(--tool)"></span>Tool</span>
           <span class="legend-item"><span class="failure-line"></span>Failure</span>
@@ -264,14 +267,15 @@ _GRAPH_HTML_TEMPLATE = r"""<!doctype html>
     const graph = __VIBE_GRAPH_PAYLOAD__;
     const colors = {
       user: "var(--user)", project: "var(--project)", session: "var(--session)",
-      concept: "var(--concept)", tool: "var(--tool)"
+      memory: "var(--memory)", concept: "var(--concept)", tool: "var(--tool)"
     };
     const shortLabel = node => {
       if (node.type === "project") return node.label.split("/").filter(Boolean).at(-1);
       if (node.type === "session") return `session ${node.label.slice(0, 8)}`;
+      if (node.type === "memory") return node.label.length > 42 ? `${node.label.slice(0, 39)}…` : node.label;
       return node.label;
     };
-    const radius = node => ({ user: 18, project: 16, session: 9, concept: 13, tool: 11 })[node.type] || 10;
+    const radius = node => ({ user: 18, project: 16, session: 9, memory: 8, concept: 13, tool: 11 })[node.type] || 10;
     const nodes = graph.nodes.map(node => ({ ...node }));
     const nodeById = new Map(nodes.map(node => [node.id, node]));
     const links = graph.edges.map(edge => ({ ...edge, source: edge.source_id, target: edge.target_id }));

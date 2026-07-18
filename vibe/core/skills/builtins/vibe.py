@@ -139,7 +139,7 @@ enable_system_trust_store = false  # Use OS trust store for outbound HTTPS
 api_timeout = 720.0               # API request timeout in seconds
 api_retry_max_elapsed_time = 300.0  # Retry budget for retryable API failures in seconds
 auto_compact_threshold = 200000   # Token count before auto-compaction
-experimental_session_memory = false # Derive session knowledge and confirm it on the first turn
+experimental_session_memory = false # Derive session knowledge and enable on-demand recall
 
 # Git commit behavior
 include_commit_signature = true   # Add "Co-Authored-By" to commits
@@ -637,6 +637,11 @@ Custom agents are TOML files in `~/.vibe/agents/NAME.toml`.
 - `/memory-graph` - Generate and open an interactive browser visualization of
   the local session-memory graph
 - `/memory-neo4j` - Synchronize session memory to Neo4j and open Neo4j Browser
+- With `experimental_session_memory = true`, the model can call the read-only
+  `recall_memory` tool for missing context, past decisions, preferences, and
+  failed approaches. It searches the current project and global preferences by
+  default, can widen to other projects, and falls back to the local graph when
+  Neo4j is unavailable.
 - `/voice` - Configure voice settings
 - `/mcp` - Display MCP servers and connector status; pass a server or connector
   name to list its tools or open its auth panel when authentication is required

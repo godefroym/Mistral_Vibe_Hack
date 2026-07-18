@@ -10,6 +10,7 @@ class KnowledgeNodeType(StrEnum):
     USER = auto()
     PROJECT = auto()
     SESSION = auto()
+    MEMORY = auto()
     CONCEPT = auto()
     TOOL = auto()
 
@@ -17,6 +18,7 @@ class KnowledgeNodeType(StrEnum):
 class KnowledgeRelation(StrEnum):
     STARTED = auto()
     IN_PROJECT = auto()
+    RECORDED = auto()
     PREFERS = auto()
     AVOIDS = auto()
     USES = auto()
@@ -125,6 +127,31 @@ class MemorySuggestion(BaseModel):
     category: str
     confidence: float = Field(ge=0.0, le=1.0)
     evidence_count: int = Field(ge=1)
+
+
+class RecalledMemory(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    memory_id: str
+    relation: KnowledgeRelation
+    label: str
+    category: str | None = None
+    scope: str
+    project: str | None = None
+    confidence: float = Field(ge=0.0, le=1.0)
+    occurrences: int = Field(ge=1)
+    evidence: list[KnowledgeEvidence] = Field(default_factory=list)
+
+
+class MemoryRecallResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: str
+    backend: str
+    current_project: str
+    project_only: bool
+    memories: list[RecalledMemory] = Field(default_factory=list)
+    warning: str | None = None
 
 
 class Neo4jSyncResult(BaseModel):

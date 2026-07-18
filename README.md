@@ -750,7 +750,8 @@ Session logging must be enabled in your configuration for these features to work
 #### Experimental Session Memory
 
 Vibe can derive a local knowledge graph from saved sessions, including explicit
-preferences, technologies, tools used, and tool failures. Enable it in
+preferences, technologies, tools used, tool failures, prompts, responses, and
+compaction summaries. Enable it in
 `config.toml`:
 
 ```toml
@@ -760,7 +761,16 @@ experimental_session_memory = true
 On the first prompt of a new session, Vibe selects up to three relevant
 preferences and asks for confirmation with a multi-select checklist before
 acting. Unchecked suggestions are ignored, and the free-text option can be used
-to provide a project-specific correction. Use `/memory` to inspect the graph for
+to provide a project-specific correction.
+
+The model also receives a read-only `recall_memory` tool. It can call this tool
+when a previous decision is referenced, when context appears to be missing after
+compaction, or before repeating an approach that failed. Retrieval is scoped to
+the current project plus global preferences by default; the model can explicitly
+search other projects when needed. Current user instructions always override
+recalled memory.
+
+Use `/memory` to inspect the graph for
 the current project, or `/memory-graph` to generate and open an interactive
 browser visualization. The graph is stored locally as `knowledge_graph.json`
 under `session_logging.save_dir`; its visualization is written beside it as
@@ -770,8 +780,10 @@ under `session_logging.save_dir`; its visualization is written beside it as
 
 The same typed graph can also be synchronized to a real Neo4j database. The
 JSON file remains a local cache/export, while Neo4j stores `User`, `Project`,
-`Session`, `Concept`, `Tool`, and `Evidence` nodes with native relationships
-such as `PREFERS`, `USED_TOOL`, `FAILED_WITH`, and `AVOIDS`.
+`Session`, `Memory`, `Concept`, `Tool`, and `Evidence` nodes with native
+relationships such as `RECORDED`, `PREFERS`, `USED_TOOL`, `FAILED_WITH`, and
+`AVOIDS`. `recall_memory` reads the synchronized `sessions` dataset from Neo4j
+and falls back to the local graph if the database is unavailable.
 
 For a local, localhost-only hackathon instance without authentication:
 

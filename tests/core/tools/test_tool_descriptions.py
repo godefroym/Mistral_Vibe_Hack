@@ -18,6 +18,7 @@ from vibe.core.tools.builtins.experimental_bash import (
 )
 from vibe.core.tools.builtins.grep import Grep
 from vibe.core.tools.builtins.read_file import ReadFile
+from vibe.core.tools.builtins.recall_memory import RecallMemory
 from vibe.core.tools.builtins.skill import Skill
 from vibe.core.tools.builtins.task import Task
 from vibe.core.tools.builtins.todo import Todo
@@ -32,6 +33,7 @@ ALL_BUILTINS: list[type[BaseTool]] = [
     ExitPlanMode,
     Grep,
     ReadFile,
+    RecallMemory,
     Skill,
     Task,
     Todo,

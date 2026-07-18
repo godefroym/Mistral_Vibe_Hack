@@ -9,7 +9,9 @@ from neo4j import GraphDatabase, ManagedTransaction
 from vibe.core.config import Neo4jMemoryConfig
 from vibe.core.memory.models import (
     KnowledgeEdge,
+    KnowledgeEvidence,
     KnowledgeGraph,
+    KnowledgeNode,
     KnowledgeNodeType,
     KnowledgeRelation,
     Neo4jSyncResult,
@@ -19,18 +21,21 @@ _NODE_LABELS = {
     KnowledgeNodeType.USER: "User",
     KnowledgeNodeType.PROJECT: "Project",
     KnowledgeNodeType.SESSION: "Session",
+    KnowledgeNodeType.MEMORY: "Memory",
     KnowledgeNodeType.CONCEPT: "Concept",
     KnowledgeNodeType.TOOL: "Tool",
 }
 _RELATION_TYPES = {
     KnowledgeRelation.STARTED: "STARTED",
     KnowledgeRelation.IN_PROJECT: "IN_PROJECT",
+    KnowledgeRelation.RECORDED: "RECORDED",
     KnowledgeRelation.PREFERS: "PREFERS",
     KnowledgeRelation.AVOIDS: "AVOIDS",
     KnowledgeRelation.USES: "USES",
     KnowledgeRelation.USED_TOOL: "USED_TOOL",
     KnowledgeRelation.FAILED_WITH: "FAILED_WITH",
 }
+_RELATION_BY_TYPE = {value: key for key, value in _RELATION_TYPES.items()}
 
 
 class Neo4jKnowledgeGraphStore:
@@ -57,6 +62,56 @@ class Neo4jKnowledgeGraphStore:
             database=self.config.database,
             dataset=dataset,
         )
+
+    def load(self, *, dataset: str = "sessions") -> KnowledgeGraph:
+        auth = self._auth()
+        with GraphDatabase.driver(self.config.uri, auth=auth) as driver:
+            driver.verify_connectivity()
+            with driver.session(database=self.config.database) as session:
+                node_rows = [
+                    record.data()
+                    for record in session.run(
+                        "MATCH (node:VibeMemory {dataset: $dataset}) "
+                        "WHERE node.node_type IS NOT NULL "
+                        "RETURN node.memory_id AS id, node.node_type AS type, "
+                        "node.display_label AS label, node.category AS category, "
+                        "node.generated_at AS generated_at",
+                        dataset=dataset,
+                    )
+                ]
+                edge_rows = [
+                    record.data()
+                    for record in session.run(
+                        "MATCH (source:VibeMemory {dataset: $dataset})"
+                        "-[relation]->(target:VibeMemory {dataset: $dataset}) "
+                        "WHERE type(relation) IN $relation_types "
+                        "RETURN source.memory_id AS source_id, "
+                        "type(relation) AS relation, "
+                        "target.memory_id AS target_id, relation.scope AS scope, "
+                        "relation.confidence AS confidence, "
+                        "relation.occurrences AS occurrences",
+                        dataset=dataset,
+                        relation_types=list(_RELATION_BY_TYPE),
+                    )
+                ]
+                evidence_rows = [
+                    record.data()
+                    for record in session.run(
+                        "MATCH (source:VibeMemory {dataset: $dataset})"
+                        "-[has:HAS_EVIDENCE]->"
+                        "(evidence:Evidence {dataset: $dataset})"
+                        "-[supports:SUPPORTS]->"
+                        "(target:VibeMemory {dataset: $dataset}) "
+                        "RETURN source.memory_id AS source_id, "
+                        "target.memory_id AS target_id, has.relation AS relation, "
+                        "supports.scope AS scope, evidence.session_id AS session_id, "
+                        "evidence.message_id AS message_id, "
+                        "evidence.excerpt AS excerpt, "
+                        "evidence.observed_at AS observed_at",
+                        dataset=dataset,
+                    )
+                ]
+        return _graph_from_rows(node_rows, edge_rows, evidence_rows)
 
     def _auth(self) -> tuple[str, str] | None:
         if not self.config.password_env_var:
@@ -195,3 +250,72 @@ def _evidence_rows(
             "dataset": dataset,
         })
     return rows
+
+
+def _graph_from_rows(
+    node_rows: list[dict[str, Any]],
+    edge_rows: list[dict[str, Any]],
+    evidence_rows: list[dict[str, Any]],
+) -> KnowledgeGraph:
+    generated_at = next(
+        (
+            value
+            for row in node_rows
+            if isinstance((value := row.get("generated_at")), str)
+        ),
+        None,
+    )
+    graph = KnowledgeGraph()
+    if generated_at is not None:
+        graph.generated_at = generated_at
+    graph.nodes = [
+        KnowledgeNode.model_validate({
+            "id": row["id"],
+            "type": row["type"],
+            "label": row["label"],
+            "category": row.get("category"),
+        })
+        for row in node_rows
+    ]
+
+    evidence_by_edge: dict[
+        tuple[str, KnowledgeRelation, str, str], list[KnowledgeEvidence]
+    ] = {}
+    for row in evidence_rows:
+        relation = KnowledgeRelation(str(row["relation"]))
+        key = (
+            str(row["source_id"]),
+            relation,
+            str(row["target_id"]),
+            str(row["scope"]),
+        )
+        evidence_by_edge.setdefault(key, []).append(
+            KnowledgeEvidence.model_validate({
+                "session_id": row["session_id"],
+                "message_id": row.get("message_id"),
+                "excerpt": row["excerpt"],
+                "observed_at": row.get("observed_at"),
+            })
+        )
+
+    graph.edges = []
+    for row in edge_rows:
+        relation = _RELATION_BY_TYPE[str(row["relation"])]
+        key = (
+            str(row["source_id"]),
+            relation,
+            str(row["target_id"]),
+            str(row["scope"]),
+        )
+        graph.edges.append(
+            KnowledgeEdge.model_validate({
+                "source_id": key[0],
+                "relation": relation,
+                "target_id": key[2],
+                "scope": key[3],
+                "confidence": row["confidence"],
+                "occurrences": row["occurrences"],
+                "evidence": evidence_by_edge.get(key, []),
+            })
+        )
+    return graph

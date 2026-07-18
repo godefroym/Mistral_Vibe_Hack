@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 import re
+import unicodedata
 
 from vibe.core.config import Neo4jMemoryConfig, SessionLoggingConfig
 from vibe.core.logger import logger
@@ -22,8 +24,10 @@ from vibe.core.memory.models import (
     KnowledgeNode,
     KnowledgeNodeType,
     KnowledgeRelation,
+    MemoryRecallResult,
     MemorySuggestion,
     Neo4jSyncResult,
+    RecalledMemory,
 )
 from vibe.core.session.session_loader import SessionLoader
 
@@ -46,13 +50,66 @@ STOPWORDS = frozenset({
     "le",
     "les",
     "make",
+    "mais",
+    "mon",
+    "nos",
+    "notre",
     "pour",
+    "quoi",
     "site",
     "the",
+    "what",
     "un",
     "une",
     "with",
 })
+SEARCHABLE_RELATIONS = frozenset({
+    KnowledgeRelation.RECORDED,
+    KnowledgeRelation.PREFERS,
+    KnowledgeRelation.AVOIDS,
+    KnowledgeRelation.USES,
+    KnowledgeRelation.USED_TOOL,
+    KnowledgeRelation.FAILED_WITH,
+})
+RELATION_QUERY_TERMS = {
+    KnowledgeRelation.RECORDED: frozenset({
+        "avant",
+        "choisi",
+        "contexte",
+        "decision",
+        "historique",
+        "passe",
+        "precedent",
+        "reprends",
+        "resume",
+        "solution",
+    }),
+    KnowledgeRelation.PREFERS: frozenset({
+        "aime",
+        "habitude",
+        "preference",
+        "prefere",
+        "usual",
+    }),
+    KnowledgeRelation.AVOIDS: frozenset({"avoid", "evite", "jamais", "rejete"}),
+    KnowledgeRelation.USES: frozenset({
+        "api",
+        "framework",
+        "langage",
+        "stack",
+        "technologie",
+        "utilise",
+    }),
+    KnowledgeRelation.USED_TOOL: frozenset({"commande", "outil", "tool", "utilise"}),
+    KnowledgeRelation.FAILED_WITH: frozenset({
+        "echec",
+        "erreur",
+        "failed",
+        "failure",
+        "marche",
+        "probleme",
+    }),
+}
 
 
 class KnowledgeGraphService:
@@ -213,13 +270,122 @@ class KnowledgeGraphService:
             lines.extend(["", "No reusable knowledge found yet."])
         return "\n".join(lines)
 
+    def recall(
+        self,
+        graph: KnowledgeGraph,
+        *,
+        query: str,
+        current_project: Path,
+        project_only: bool = True,
+        limit: int = 5,
+        backend: str = "local",
+        warning: str | None = None,
+    ) -> MemoryRecallResult:
+        current_scope = project_node_id(current_project)
+        query_tokens = self._tokens(query)
+        project_labels = {
+            node.id: node.label
+            for node in graph.nodes
+            if node.type == KnowledgeNodeType.PROJECT
+        }
+        ranked: list[tuple[float, str, RecalledMemory]] = []
+        for edge in graph.edges:
+            if edge.relation not in SEARCHABLE_RELATIONS:
+                continue
+            if project_only and edge.scope not in {GLOBAL_SCOPE, current_scope}:
+                continue
+            node = graph.get_node(edge.target_id)
+            if node is None:
+                continue
+            score = self._recall_score(
+                query_tokens=query_tokens,
+                relation=edge.relation,
+                node=node,
+                edge=edge,
+                current_scope=current_scope,
+            )
+            if score <= 0:
+                continue
+            observed_at = max(
+                (item.observed_at or "" for item in edge.evidence), default=""
+            )
+            ranked.append((
+                score,
+                observed_at,
+                RecalledMemory(
+                    memory_id=self._memory_id(edge),
+                    relation=edge.relation,
+                    label=node.label,
+                    category=node.category,
+                    scope="global" if edge.scope == GLOBAL_SCOPE else "project",
+                    project=project_labels.get(edge.scope),
+                    confidence=edge.confidence,
+                    occurrences=edge.occurrences,
+                    evidence=edge.evidence[:3],
+                ),
+            ))
+
+        ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        normalized_project = str(current_project.expanduser().resolve())
+        return MemoryRecallResult(
+            query=query,
+            backend=backend,
+            current_project=normalized_project,
+            project_only=project_only,
+            memories=[item for _, _, item in ranked[:limit]],
+            warning=warning,
+        )
+
     @staticmethod
     def _tokens(text: str) -> set[str]:
+        normalized = "".join(
+            character
+            for character in unicodedata.normalize("NFKD", text.lower())
+            if not unicodedata.combining(character)
+        )
         return {
             token
-            for raw in TOKEN_PATTERN.findall(text.lower())
+            for raw in TOKEN_PATTERN.findall(normalized)
             if (token := raw.strip(".")) and token not in STOPWORDS
         }
+
+    @classmethod
+    def _recall_score(
+        cls,
+        *,
+        query_tokens: set[str],
+        relation: KnowledgeRelation,
+        node: KnowledgeNode,
+        edge: KnowledgeEdge,
+        current_scope: str,
+    ) -> float:
+        label_tokens = cls._tokens(node.label)
+        evidence_tokens = cls._tokens(" ".join(item.excerpt for item in edge.evidence))
+        label_hits = len(query_tokens & label_tokens)
+        evidence_hits = len(query_tokens & evidence_tokens)
+        intent_hits = len(
+            query_tokens & RELATION_QUERY_TERMS.get(relation, frozenset())
+        )
+        if not label_hits and not evidence_hits and not intent_hits:
+            return 0.0
+        score = label_hits * 3.0 + evidence_hits + intent_hits * 1.5
+        score += edge.confidence + min(edge.occurrences, 5) * 0.1
+        if edge.scope == current_scope:
+            score += 1.0
+        if relation == KnowledgeRelation.RECORDED:
+            score += 0.25
+        return score
+
+    @staticmethod
+    def _memory_id(edge: KnowledgeEdge) -> str:
+        identity = "\0".join((
+            edge.source_id,
+            edge.relation.value,
+            edge.target_id,
+            edge.scope,
+        ))
+        digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
+        return f"recall:{digest}"
 
     @staticmethod
     def _suggestion(edge: KnowledgeEdge, node: KnowledgeNode) -> MemorySuggestion:
@@ -319,3 +485,41 @@ def sync_project_memory_to_neo4j(
     if service.last_neo4j_sync is None:
         raise RuntimeError("Neo4j session memory did not produce a sync result")
     return service.last_neo4j_sync
+
+
+def recall_session_memory(
+    session_config: SessionLoggingConfig,
+    *,
+    neo4j_config: Neo4jMemoryConfig | None,
+    query: str,
+    current_project: Path,
+    project_only: bool = True,
+    limit: int = 5,
+    exclude_session_id: str | None = None,
+) -> MemoryRecallResult:
+    service = KnowledgeGraphService(session_config)
+    graph = service.refresh(exclude_session_id=exclude_session_id)
+    backend = "local"
+    warning: str | None = None
+    if neo4j_config is not None and neo4j_config.enabled:
+        try:
+            neo4j_store = Neo4jKnowledgeGraphStore(neo4j_config)
+            neo4j_store.sync(graph)
+            graph = neo4j_store.load()
+            backend = "neo4j"
+        except Exception as error:
+            logger.warning(
+                "Neo4j memory recall fell back to local graph error=%s", error
+            )
+            warning = (
+                "Neo4j was unavailable; results came from the local session graph."
+            )
+    return service.recall(
+        graph,
+        query=query,
+        current_project=current_project,
+        project_only=project_only,
+        limit=limit,
+        backend=backend,
+        warning=warning,
+    )

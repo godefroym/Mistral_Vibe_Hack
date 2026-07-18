@@ -6,6 +6,8 @@ iterm = "iterm"
 ITERM = "ITERM"
 asend = "asend"
 langage = "langage"
+prefere = "prefere"
+probleme = "probleme"
 projet = "projet"
 
 [default.extend-identifiers]

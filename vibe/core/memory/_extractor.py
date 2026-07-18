@@ -21,6 +21,7 @@ from vibe.core.types import LLMMessage, Role
 GLOBAL_SCOPE = "global"
 LOCAL_USER_ID = "user:local"
 MAX_EVIDENCE_LENGTH = 180
+MAX_MEMORY_LENGTH = 600
 MIN_REPEATED_USAGE = 2
 
 
@@ -123,6 +124,20 @@ FAILURE_PATTERNS = (
 CONFIRMED_MEMORY_PATTERN = re.compile(
     r"<confirmed_session_memory>\s*(\{.*?\})\s*", re.DOTALL
 )
+COMPACTION_SUMMARY_PATTERN = re.compile(
+    r"<compaction_summary>\s*(.*?)\s*</compaction_summary>", re.DOTALL | re.IGNORECASE
+)
+SECRET_ASSIGNMENT_PATTERN = re.compile(
+    r"(?i)([\"']?(?:[a-z0-9]+[_-])*"
+    r"(?:api[_ -]?key|access[_ -]?token|key|token|password|secret)"
+    r"[\"']?\s*[:=]\s*)[\"']?[^\s,;\"']+[\"']?"
+)
+SECRET_TOKEN_PATTERNS = (
+    re.compile(r"\bsk-[A-Za-z0-9_-]{12,}\b"),
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{12,}\b"),
+    re.compile(r"\bAIza[A-Za-z0-9_-]{20,}\b"),
+    re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/-]{12,}=*"),
+)
 
 
 def _stable_id(prefix: str, value: str) -> str:
@@ -154,11 +169,40 @@ def _tool_node_id(tool_name: str) -> str:
     return _stable_id("tool", tool_name.lower())
 
 
-def _clean_excerpt(content: str) -> str:
+def _redact_secrets(content: str) -> str:
+    redacted = SECRET_ASSIGNMENT_PATTERN.sub(r"\1[REDACTED]", content)
+    for pattern in SECRET_TOKEN_PATTERNS:
+        redacted = pattern.sub("[REDACTED]", redacted)
+    return redacted
+
+
+def _clean_excerpt(content: str, *, max_length: int = MAX_EVIDENCE_LENGTH) -> str:
+    content = _redact_secrets(content)
     compact = " ".join(content.split())
-    if len(compact) <= MAX_EVIDENCE_LENGTH:
+    if len(compact) <= max_length:
         return compact
-    return compact[: MAX_EVIDENCE_LENGTH - 1] + "…"
+    return compact[: max_length - 1] + "…"
+
+
+def _memory_content(message: LLMMessage) -> tuple[str, str] | None:
+    if not message.content:
+        return None
+    if message.injected:
+        if match := COMPACTION_SUMMARY_PATTERN.search(message.content):
+            return _clean_excerpt(
+                match.group(1), max_length=MAX_MEMORY_LENGTH
+            ), "compaction_summary"
+        return None
+    if message.role == Role.user:
+        return _clean_excerpt(
+            message.content, max_length=MAX_MEMORY_LENGTH
+        ), "user_request"
+    if message.role == Role.assistant:
+        return (
+            _clean_excerpt(message.content, max_length=MAX_MEMORY_LENGTH),
+            "assistant_response",
+        )
+    return None
 
 
 def _contains_marker(text: str, markers: tuple[str, ...]) -> bool:
@@ -271,6 +315,14 @@ class KnowledgeGraphExtractor:
             confidence=1.0,
         )
 
+        self._record_memories(
+            graph,
+            messages=messages,
+            session_node=session_node,
+            project_id=project_id,
+            session_id=session_id,
+            observed_at=observed_at,
+        )
         call_names: dict[str, str] = {}
         for message in messages:
             if message.role == Role.user and message.content:
@@ -344,6 +396,72 @@ class KnowledgeGraphExtractor:
                         project_id=project_id,
                         force_project_preference=True,
                     )
+
+    def _record_memories(
+        self,
+        graph: KnowledgeGraph,
+        *,
+        messages: list[LLMMessage],
+        session_node: str,
+        project_id: str,
+        session_id: str,
+        observed_at: str | None,
+    ) -> None:
+        for message_index, message in enumerate(messages):
+            if memory := _memory_content(message):
+                self._record_memory(
+                    graph,
+                    content=memory[0],
+                    category=memory[1],
+                    session_node=session_node,
+                    project_id=project_id,
+                    session_id=session_id,
+                    message_id=message.message_id,
+                    message_index=message_index,
+                    observed_at=observed_at,
+                )
+
+    @staticmethod
+    def _record_memory(
+        graph: KnowledgeGraph,
+        *,
+        content: str,
+        category: str,
+        session_node: str,
+        project_id: str,
+        session_id: str,
+        message_id: str | None,
+        message_index: int,
+        observed_at: str | None,
+    ) -> None:
+        identity = "\0".join((
+            session_id,
+            message_id or str(message_index),
+            category,
+            content,
+        ))
+        memory_id = _stable_id("memory", identity)
+        graph.add_node(
+            KnowledgeNode(
+                id=memory_id,
+                type=KnowledgeNodeType.MEMORY,
+                label=content,
+                category=category,
+            )
+        )
+        graph.add_edge(
+            source_id=session_node,
+            relation=KnowledgeRelation.RECORDED,
+            target_id=memory_id,
+            scope=project_id,
+            confidence=0.95 if category == "compaction_summary" else 0.85,
+            evidence=KnowledgeEvidence(
+                session_id=session_id,
+                message_id=message_id,
+                excerpt=content,
+                observed_at=observed_at,
+            ),
+        )
 
     def promote_repeated_usage(self, graph: KnowledgeGraph) -> None:
         grouped: dict[str, list[KnowledgeEdge]] = {}
