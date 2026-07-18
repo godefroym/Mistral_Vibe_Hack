@@ -200,9 +200,9 @@ Replaces lossy prose "compaction" with a graph of typed, clustered, toggleable m
 ## Task log (append as you work)
 - [x] Task 1: AGENTS.md memory section created (2026-07-18), CLAUDE.md symlinked
 - [x] Task 2: explored fork; hook = `_open_user_turn`; report sent, awaiting go-ahead for M3 core edit
-- [ ] M0 scaffold mneme/ package
-- [ ] M1 graph + persistence (.vibe/memory.json)
-- [ ] M2 retrieval (embed + cosine + neighbors, keyword fallback)
+- [x] M0 scaffold mneme/ package (committed da26347)
+- [x] M1 graph + persistence — roundtrip + corrupt-file fallback verified (same commit)
+- [~] M2 retrieval — keyword fallback + neighbor expansion verified; embedding path written, needs live-key test
 - [ ] M3 the ONE hook in _open_user_turn (NEEDS USER GO-AHEAD)
 - [ ] M4 live graph UI (Cytoscape + WebSocket, dark theme, #FF7000)
 - [ ] M5 cluster toggle (Beat 1)
