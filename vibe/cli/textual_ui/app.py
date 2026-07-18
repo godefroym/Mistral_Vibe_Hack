@@ -185,7 +185,7 @@ from vibe.core.data_retention import DATA_RETENTION_MESSAGE
 from vibe.core.hooks.models import HookStartEvent
 from vibe.core.log_reader import LogReader
 from vibe.core.logger import logger
-from vibe.core.memory import render_project_memory, write_project_memory_graph
+from vibe.core.memory import render_project_memory
 from vibe.core.paths import HISTORY_FILE
 from vibe.core.rewind import RewindError
 from vibe.core.sentry import capture_sentry_exception
@@ -819,8 +819,24 @@ class VibeApp(App):  # noqa: PLR0904
         self.call_after_refresh(self._start_post_ready_startup)
         self.call_after_refresh(self._refresh_banner)
         self._show_config_issues()
+        self._show_mneme_hint()
 
         self.run_worker(self._watch_init_completion(), exclusive=False)
+
+    def _show_mneme_hint(self) -> None:
+        # --- MNEME hook: propose the memory-graph app URL at startup ---
+        with suppress(Exception):
+            from mneme.launcher import SERVER_URL
+
+            self.run_worker(
+                self._mount_and_scroll(
+                    UserCommandMessage(
+                        f"🧠 MNEME memory graph → {SERVER_URL} "
+                        "(run `/memory-graph` to open it)"
+                    )
+                ),
+                exclusive=False,
+            )
 
         if self._show_resume_picker:
             self.run_worker(self._show_session_picker(), exclusive=False)
@@ -3037,25 +3053,21 @@ class VibeApp(App):  # noqa: PLR0904
 
     async def _show_memory_graph(self, **kwargs: Any) -> None:
         try:
-            graph_path = await asyncio.to_thread(
-                write_project_memory_graph,
-                self.config.session_logging,
-                neo4j_config=self.config.session_memory_neo4j,
-                current_project=Path.cwd(),
-                exclude_session_id=self.agent_loop.session_id,
-            )
-            opened = await asyncio.to_thread(webbrowser.open, graph_path.as_uri())
+            from mneme.launcher import ensure_server
+
+            url = await asyncio.to_thread(ensure_server, Path.cwd())
+            opened = await asyncio.to_thread(webbrowser.open, url)
         except Exception as error:
             await self._mount_and_scroll(
                 ErrorMessage(
-                    f"Failed to visualize session memory: {error}",
+                    f"Failed to open memory graph: {error}",
                     collapsed=self._tools_collapsed,
                 )
             )
             return
-        status = "Opened" if opened else "Generated"
+        status = "Opened" if opened else "Memory graph available at"
         await self._mount_and_scroll(
-            UserCommandMessage(f"{status} session memory graph: `{graph_path}`")
+            UserCommandMessage(f"{status} the MNEME memory graph: {url}")
         )
 
     async def _sync_memory_neo4j(self, **kwargs: Any) -> None:
