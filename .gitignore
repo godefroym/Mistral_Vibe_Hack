@@ -219,3 +219,5 @@ snapshot_report.html
 
 # MNEME frontend
 frontend/node_modules/
+!frontend/dist/
+!frontend/dist/**
