@@ -35,7 +35,7 @@ def _neo4j_config() -> Neo4jMemoryConfig:
 
 
 def _load_graph() -> KnowledgeGraph:
-    dataset = os.environ.get("MNEME_NEO4J_DATASET", "demo")
+    dataset = os.environ.get("MNEME_NEO4J_DATASET", "vibe")
     cached = _cache.get(dataset)
     if cached is not None and time.monotonic() - cached[0] < _GRAPH_TTL_S:
         return cached[1]

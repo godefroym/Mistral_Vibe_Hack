@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { ChevronRight, Loader2, Zap } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronRight, Loader2, Zap, ZoomIn, ZoomOut, RefreshCw } from "lucide-react";
 import {
   Cluster,
   GraphData,
@@ -9,6 +9,7 @@ import {
   categoryColor,
 } from "../types";
 import DetailsPanel from "./DetailsPanel";
+import PixelCat, { poseForCategory } from "./PixelCat";
 
 interface ContexteGraphProps {
   graph: GraphData;
@@ -18,18 +19,21 @@ interface ContexteGraphProps {
 
 type Level = "clusters" | "sessions" | "session";
 
-const CX = 500;
-const CY = 330;
-const VIEW_W = 1000;
-const VIEW_H = 660;
-
-function radial(i: number, n: number, radius: number): { x: number; y: number } {
-  const theta = -Math.PI / 2 + (i / Math.max(n, 1)) * 2 * Math.PI;
-  return { x: CX + radius * Math.cos(theta), y: CY + radius * Math.sin(theta) };
-}
-
-function short(label: string, max = 22): string {
-  return label.length > max ? label.slice(0, max - 1) + "…" : label;
+interface SimItem {
+  id: string;
+  label: string;
+  category: string;
+  color: string;
+  size: number;
+  sub: string;
+  kind: "cluster" | "session" | "node";
+  cluster?: Cluster;
+  sessionSummary?: SessionSummary;
+  node?: SessionNode;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
 }
 
 function dominantCategory(cluster: Cluster): string {
@@ -38,16 +42,151 @@ function dominantCategory(cluster: Cluster): string {
   return entries.length ? entries[0][0] : "general";
 }
 
-export default function ContexteGraph({
-  graph,
-  pulsedNodeIds,
-  tokensSaved,
-}: ContexteGraphProps) {
+function short(label: string, max = 22): string {
+  return label.length > max ? label.slice(0, max - 1) + "…" : label;
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+export default function ContexteGraph({ graph, pulsedNodeIds, tokensSaved }: ContexteGraphProps) {
   const [level, setLevel] = useState<Level>("clusters");
   const [cluster, setCluster] = useState<Cluster | null>(null);
   const [session, setSession] = useState<SessionDetail | null>(null);
   const [selectedNode, setSelectedNode] = useState<SessionNode | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const [sim, setSim] = useState<SimItem[]>([]);
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState(false);
+  const panStart = useRef({ x: 0, y: 0 });
+  const [dragged, setDragged] = useState<string | null>(null);
+  const dragOffset = useRef({ x: 0, y: 0 });
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const rafRef = useRef<number | null>(null);
+
+  const levelKey = `${level}:${cluster?.id ?? ""}:${session?.id ?? ""}`;
+
+  const descriptors = useMemo<Omit<SimItem, "x" | "y" | "vx" | "vy">[]>(() => {
+    if (level === "clusters") {
+      return graph.clusters.map((c) => ({
+        id: c.id,
+        label: short(c.label, 20),
+        category: dominantCategory(c),
+        color: categoryColor(dominantCategory(c)),
+        size: clamp(16 + c.sessionCount * 1.6, 22, 40),
+        sub: `${c.sessionCount} sessions`,
+        kind: "cluster" as const,
+        cluster: c,
+      }));
+    }
+    if (level === "sessions" && cluster) {
+      return [...cluster.sessions]
+        .sort((a, b) =>
+          a.category === b.category ? a.label.localeCompare(b.label) : a.category.localeCompare(b.category)
+        )
+        .map((s) => ({
+          id: s.id,
+          label: short(s.label, 18),
+          category: s.category,
+          color: categoryColor(s.category),
+          size: clamp(12 + s.nodeCount * 1.6, 16, 32),
+          sub: s.category,
+          kind: "session" as const,
+          sessionSummary: s,
+        }));
+    }
+    if (level === "session" && session) {
+      return session.nodes.map((n) => ({
+        id: n.id,
+        label: short(n.label, 16),
+        category: n.category,
+        color: categoryColor(n.category),
+        size: 18,
+        sub: n.relation,
+        kind: "node" as const,
+        node: n,
+      }));
+    }
+    return [];
+  }, [level, cluster, session, graph]);
+
+  useEffect(() => {
+    const w = containerRef.current?.clientWidth || 900;
+    const h = containerRef.current?.clientHeight || 640;
+    setSim(
+      descriptors.map((d, i) => {
+        const angle = (i / Math.max(descriptors.length, 1)) * Math.PI * 2;
+        const radius = 150 + Math.random() * 90;
+        return {
+          ...d,
+          x: w / 2 + Math.cos(angle) * radius,
+          y: h / 2 + Math.sin(angle) * radius,
+          vx: 0,
+          vy: 0,
+        };
+      })
+    );
+    setPan({ x: 0, y: 0 });
+    setZoom(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [levelKey]);
+
+  useEffect(() => {
+    const tick = () => {
+      setSim((cur) => {
+        if (cur.length === 0) return cur;
+        const w = containerRef.current?.clientWidth || 900;
+        const h = containerRef.current?.clientHeight || 640;
+        const cx = w / 2;
+        const cy = h / 2;
+        const next = cur.map((n) => ({ ...n }));
+        for (let i = 0; i < next.length; i++) {
+          const a = next[i];
+          if (a.id === dragged) continue;
+          for (let j = i + 1; j < next.length; j++) {
+            const b = next[j];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const distSq = dx * dx + dy * dy || 1;
+            const dist = Math.sqrt(distSq);
+            const minDist = (a.size + b.size) * 2.6;
+            const force = dist < minDist ? (minDist - dist) * 0.08 : 140 / distSq;
+            const fx = (dx / dist) * force;
+            const fy = (dy / dist) * force;
+            a.vx -= fx;
+            a.vy -= fy;
+            if (b.id !== dragged) {
+              b.vx += fx;
+              b.vy += fy;
+            }
+          }
+        }
+        for (const n of next) {
+          if (n.id === dragged) continue;
+          // spring toward an orbit around the hub
+          const dx = cx - n.x;
+          const dy = cy - n.y;
+          const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+          const orbit = 210;
+          const pull = (dist - orbit) * 0.012;
+          n.vx += (dx / dist) * pull;
+          n.vy += (dy / dist) * pull;
+          n.vx *= 0.84;
+          n.vy *= 0.84;
+          n.x += n.vx;
+          n.y += n.vy;
+        }
+        return next;
+      });
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    };
+  }, [dragged]);
 
   const openCluster = (c: Cluster) => {
     setCluster(c);
@@ -55,14 +194,12 @@ export default function ContexteGraph({
     setSelectedNode(null);
     setLevel("sessions");
   };
-
   const openSession = async (s: SessionSummary) => {
     setLoading(true);
     setSelectedNode(null);
     try {
       const res = await fetch(`/api/session/${encodeURIComponent(s.id)}`);
-      const data = await res.json();
-      setSession(data);
+      setSession(await res.json());
       setLevel("session");
     } catch {
       setSession(null);
@@ -70,7 +207,6 @@ export default function ContexteGraph({
       setLoading(false);
     }
   };
-
   const goClusters = () => {
     setLevel("clusters");
     setCluster(null);
@@ -83,41 +219,65 @@ export default function ContexteGraph({
     setSelectedNode(null);
   };
 
-  const sortedSessions = useMemo(() => {
-    if (!cluster) return [];
-    return [...cluster.sessions].sort((a, b) =>
-      a.category === b.category ? a.label.localeCompare(b.label) : a.category.localeCompare(b.category)
-    );
-  }, [cluster]);
+  const onItemClick = (item: SimItem) => {
+    if (item.kind === "cluster" && item.cluster) openCluster(item.cluster);
+    else if (item.kind === "session" && item.sessionSummary) openSession(item.sessionSummary);
+    else if (item.kind === "node" && item.node) setSelectedNode(item.node);
+  };
 
+  const onBgDown = (e: React.MouseEvent<SVGSVGElement>) => {
+    if ((e.target as SVGElement).tagName === "svg") {
+      setIsPanning(true);
+      panStart.current = { x: e.clientX - pan.x, y: e.clientY - pan.y };
+    }
+  };
+  const onBgMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (isPanning) {
+      setPan({ x: e.clientX - panStart.current.x, y: e.clientY - panStart.current.y });
+    } else if (dragged) {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const gx = (e.clientX - rect.left - pan.x) / zoom;
+      const gy = (e.clientY - rect.top - pan.y) / zoom;
+      setSim((cur) =>
+        cur.map((n) => (n.id === dragged ? { ...n, x: gx - dragOffset.current.x, y: gy - dragOffset.current.y, vx: 0, vy: 0 } : n))
+      );
+    }
+  };
+  const onBgUp = () => {
+    setIsPanning(false);
+    setDragged(null);
+  };
+  const onItemDown = (e: React.MouseEvent, item: SimItem) => {
+    e.stopPropagation();
+    dragOffset.current = { x: 0, y: 0 };
+    setDragged(item.id);
+  };
+
+  const w = containerRef.current?.clientWidth || 900;
+  const h = containerRef.current?.clientHeight || 640;
   const hubLabel =
-    level === "clusters" ? "Sessions" : level === "sessions" ? short(cluster?.label || "", 16) : short(session?.label || "", 16);
+    level === "clusters" ? "Sessions" : level === "sessions" ? short(cluster?.label || "", 14) : short(session?.label || "", 14);
 
   return (
     <div className="flex-1 h-full flex flex-col min-w-0">
       <header className="px-6 py-4 flex items-center justify-between border-b border-line">
         <div className="flex items-center gap-1.5 text-[14px]">
-          <button
-            onClick={goClusters}
-            className={level === "clusters" ? "font-semibold" : "text-muted hover:text-ink"}
-          >
+          <button onClick={goClusters} className={level === "clusters" ? "font-semibold" : "text-muted hover:text-ink"}>
             Contexte
           </button>
           {cluster && (
             <>
               <ChevronRight className="w-4 h-4 text-muted" />
-              <button
-                onClick={goSessions}
-                className={level === "sessions" ? "font-semibold" : "text-muted hover:text-ink"}
-              >
-                {short(cluster.label, 28)}
+              <button onClick={goSessions} className={level === "sessions" ? "font-semibold" : "text-muted hover:text-ink"}>
+                {short(cluster.label, 26)}
               </button>
             </>
           )}
           {session && level === "session" && (
             <>
               <ChevronRight className="w-4 h-4 text-muted" />
-              <span className="font-semibold">{short(session.label, 24)}</span>
+              <span className="font-semibold">{short(session.label, 22)}</span>
             </>
           )}
         </div>
@@ -130,76 +290,128 @@ export default function ContexteGraph({
           )}
           <span className="text-[12px] px-2.5 py-1 rounded-full bg-hover">
             <span className="font-bold text-mistral-orange">{tokensSaved.toLocaleString()}</span>
-            <span className="text-muted ml-1.5">tokens de contexte économisés</span>
+            <span className="text-muted ml-1.5">tokens économisés</span>
           </span>
         </div>
       </header>
 
       <div className="flex-1 flex min-h-0">
-        <div className="flex-1 relative min-w-0">
+        <div
+          ref={containerRef}
+          className="flex-1 relative min-w-0 overflow-hidden cursor-grab active:cursor-grabbing"
+          style={{
+            background:
+              "radial-gradient(circle at 30% 25%, rgba(250,80,15,0.06), transparent 42%), radial-gradient(circle at 75% 78%, rgba(255,210,30,0.07), transparent 45%), #faf9f5",
+          }}
+        >
           {loading && (
             <div className="absolute inset-0 flex items-center justify-center z-10">
               <Loader2 className="w-6 h-6 text-mistral-orange animate-spin" />
             </div>
           )}
+
+          <div className="absolute top-3 right-3 z-10 flex flex-col gap-1">
+            <button onClick={() => setZoom((z) => clamp(z * 1.2, 0.4, 3))} className="p-1.5 rounded-lg bg-paper border border-line hover:bg-hover">
+              <ZoomIn className="w-4 h-4" />
+            </button>
+            <button onClick={() => setZoom((z) => clamp(z * 0.83, 0.4, 3))} className="p-1.5 rounded-lg bg-paper border border-line hover:bg-hover">
+              <ZoomOut className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => {
+                setZoom(1);
+                setPan({ x: 0, y: 0 });
+              }}
+              className="p-1.5 rounded-lg bg-paper border border-line hover:bg-hover"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+          </div>
+
           <svg
-            viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
             className="w-full h-full"
-            preserveAspectRatio="xMidYMid meet"
+            onMouseDown={onBgDown}
+            onMouseMove={onBgMove}
+            onMouseUp={onBgUp}
+            onMouseLeave={onBgUp}
           >
-            {level === "clusters" &&
-              renderRing(
-                graph.clusters.map((c, i) => {
-                  const pos = radial(i, graph.clusters.length, 250);
-                  return {
-                    key: c.id,
-                    pos,
-                    r: Math.min(52, 26 + c.sessionCount * 2),
-                    color: categoryColor(dominantCategory(c)),
-                    label: short(c.label, 20),
-                    sub: `${c.sessionCount} sessions`,
-                    onClick: () => openCluster(c),
-                  };
-                }),
-                hubLabel
-              )}
+            <defs>
+              <filter id="cat-glow" x="-40%" y="-40%" width="180%" height="180%">
+                <feGaussianBlur stdDeviation="5" result="b" />
+                <feComposite in="SourceGraphic" in2="b" operator="over" />
+              </filter>
+              <style>{`
+                @keyframes spin-slow { from { transform: rotate(0); } to { transform: rotate(360deg); } }
+                .spin-slow { animation: spin-slow 14s linear infinite; transform-origin: center; }
+                @keyframes float-bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+                .float-bob { animation: float-bob 3s ease-in-out infinite; }
+              `}</style>
+            </defs>
 
-            {level === "sessions" &&
-              renderRing(
-                sortedSessions.map((s, i) => {
-                  const pos = radial(i, sortedSessions.length, 235);
-                  return {
-                    key: s.id,
-                    pos,
-                    r: Math.min(34, 16 + s.nodeCount * 1.6),
-                    color: categoryColor(s.category),
-                    label: short(s.label, 18),
-                    sub: s.category,
-                    onClick: () => openSession(s),
-                  };
-                }),
-                hubLabel
-              )}
+            <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
+              {sim.map((item) => (
+                <line
+                  key={`l-${item.id}`}
+                  x1={w / 2}
+                  y1={h / 2}
+                  x2={item.x}
+                  y2={item.y}
+                  stroke="#e2ded4"
+                  strokeWidth={1}
+                />
+              ))}
 
-            {level === "session" &&
-              session &&
-              renderRing(
-                session.nodes.map((n, i) => {
-                  const pos = radial(i, session.nodes.length, 230);
-                  return {
-                    key: n.id,
-                    pos,
-                    r: 24,
-                    color: categoryColor(n.category),
-                    label: short(n.label, 16),
-                    sub: n.relation,
-                    pulse: pulsedNodeIds.includes(n.id),
-                    active: selectedNode?.id === n.id,
-                    onClick: () => setSelectedNode(n),
-                  };
-                }),
-                hubLabel
-              )}
+              {/* hub */}
+              <g transform={`translate(${w / 2}, ${h / 2})`}>
+                <circle r={40} fill="#ffffff" stroke="#e7e4dc" strokeWidth={2} />
+                <PixelCat pose="sitting" color="#3b3a37" size={20} />
+                <text y={58} textAnchor="middle" fill="#1a1a19" fontSize={13} fontWeight={600}>
+                  {hubLabel}
+                </text>
+              </g>
+
+              {sim.map((item) => {
+                const pulsed = item.kind === "node" && pulsedNodeIds.includes(item.id);
+                const active = selectedNode?.id === item.id;
+                return (
+                  <g
+                    key={item.id}
+                    transform={`translate(${item.x}, ${item.y})`}
+                    className="cursor-pointer group"
+                    onMouseDown={(e) => onItemDown(e, item)}
+                    onClick={() => onItemClick(item)}
+                  >
+                    <circle
+                      r={item.size * 1.15}
+                      fill={item.color}
+                      opacity={active || pulsed ? 0.35 : 0.14}
+                      filter="url(#cat-glow)"
+                      className="pointer-events-none transition-opacity group-hover:opacity-30"
+                    />
+                    {(active || pulsed) && (
+                      <circle
+                        r={item.size + 12}
+                        fill="none"
+                        stroke={pulsed ? "#fa500f" : item.color}
+                        strokeWidth={1.5}
+                        strokeDasharray="4 6"
+                        className="spin-slow"
+                        opacity={0.7}
+                      />
+                    )}
+                    <g className={pulsed ? "node-pulse" : "float-bob"}>
+                      <PixelCat pose={poseForCategory(item.category)} color={item.color} size={item.size} />
+                    </g>
+                    <text y={item.size + 18} textAnchor="middle" fill={active ? "#1a1a19" : "#1a1a19"} fontSize={12} fontWeight={active ? 700 : 500}>
+                      {item.label}
+                    </text>
+                    <text y={item.size + 32} textAnchor="middle" fill="#78756e" fontSize={10.5}>
+                      {item.sub}
+                    </text>
+                  </g>
+                );
+              })}
+            </g>
           </svg>
 
           <Legend />
@@ -211,89 +423,7 @@ export default function ContexteGraph({
   );
 }
 
-interface Bubble {
-  key: string;
-  pos: { x: number; y: number };
-  r: number;
-  color: string;
-  label: string;
-  sub: string;
-  pulse?: boolean;
-  active?: boolean;
-  onClick: () => void;
-}
-
-function renderRing(bubbles: Bubble[], hubLabel: string) {
-  return (
-    <>
-      {bubbles.map((b) => (
-        <line
-          key={`l-${b.key}`}
-          x1={CX}
-          y1={CY}
-          x2={b.pos.x}
-          y2={b.pos.y}
-          stroke="#e0dcd2"
-          strokeWidth={1}
-        />
-      ))}
-      <g>
-        <circle cx={CX} cy={CY} r={46} fill="#2a2a28" />
-        <text
-          x={CX}
-          y={CY}
-          textAnchor="middle"
-          dominantBaseline="central"
-          fill="#faf9f5"
-          fontSize={13}
-          fontWeight={600}
-        >
-          {hubLabel}
-        </text>
-      </g>
-      {bubbles.map((b) => (
-        <g
-          key={b.key}
-          className="cursor-pointer"
-          style={{ transformOrigin: `${b.pos.x}px ${b.pos.y}px` }}
-          onClick={b.onClick}
-        >
-          <circle
-            cx={b.pos.x}
-            cy={b.pos.y}
-            r={b.r}
-            fill={b.color}
-            fillOpacity={b.active ? 1 : 0.9}
-            stroke={b.active ? "#1a1a19" : "#ffffff"}
-            strokeWidth={b.active ? 3 : 2}
-            className={b.pulse ? "node-pulse" : undefined}
-          />
-          <text
-            x={b.pos.x}
-            y={b.pos.y + b.r + 15}
-            textAnchor="middle"
-            fill="#1a1a19"
-            fontSize={12}
-            fontWeight={500}
-          >
-            {b.label}
-          </text>
-          <text
-            x={b.pos.x}
-            y={b.pos.y + b.r + 30}
-            textAnchor="middle"
-            fill="#78756e"
-            fontSize={10.5}
-          >
-            {b.sub}
-          </text>
-        </g>
-      ))}
-    </>
-  );
-}
-
-const LEGEND = [
+const LEGEND: [string, string][] = [
   ["language", "Langage"],
   ["framework", "Framework"],
   ["api", "API"],
@@ -304,7 +434,7 @@ const LEGEND = [
 
 function Legend() {
   return (
-    <div className="absolute bottom-4 left-4 flex flex-wrap gap-x-4 gap-y-1.5 max-w-md">
+    <div className="absolute bottom-4 left-4 flex flex-wrap gap-x-4 gap-y-1.5 max-w-md pointer-events-none">
       {LEGEND.map(([cat, label]) => (
         <span key={cat} className="flex items-center gap-1.5 text-[11px] text-muted">
           <span className="w-2.5 h-2.5 rounded-full" style={{ background: categoryColor(cat) }} />
